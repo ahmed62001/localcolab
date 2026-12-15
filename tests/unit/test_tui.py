@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from textual.containers import Container
+from textual.containers import Container, Horizontal
 from textual.widgets import Input, ListView, Static
 from typer.testing import CliRunner
 
@@ -30,8 +31,11 @@ from localcolab.models import AuthMode, ColabSessionInfo, SessionRecord, Session
 from localcolab.progress import RunStage, StageProgressReporter
 from localcolab.state import SessionStore
 from localcolab.tui import (
+    MIN_TUI_HEIGHT,
+    MIN_TUI_WIDTH,
     TUI_COMMANDS,
     CommandListItem,
+    ConfirmActionModal,
     ConfirmStopModal,
     HelpModal,
     LocalColabTuiApp,
@@ -182,9 +186,7 @@ def test_tui_startup_header_and_all_14_commands_visible(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
-def test_tui_selecting_status_doctor_and_prefill_commands(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_tui_selecting_status_doctor_and_prefill_commands(tmp_path: Path) -> None:
     rt, _ = _make_runtime(tmp_path)
     dispatched: list[list[str]] = []
 
@@ -204,7 +206,6 @@ def test_tui_selecting_status_doctor_and_prefill_commands(
             await pilot.pause(0.05)
             cmd_list = tui.query_one("#commands-list", ListView)
 
-            # Index 3 is `status`, index 10 is `doctor`.
             status_idx = next(i for i, c in enumerate(TUI_COMMANDS) if c.name == "status")
             doctor_idx = next(i for i, c in enumerate(TUI_COMMANDS) if c.name == "doctor")
             run_idx = next(i for i, c in enumerate(TUI_COMMANDS) if c.name.startswith("run "))
@@ -218,7 +219,6 @@ def test_tui_selecting_status_doctor_and_prefill_commands(
             cmd_list.action_select_cursor()
             await _wait_until(pilot, lambda: any("doctor" in argv for argv in dispatched))
 
-            # Selecting run/chat pre-fills input line and focuses it without executing.
             cmd_list.index = run_idx
             cmd_list.action_select_cursor()
             await pilot.pause(0.02)
@@ -236,27 +236,57 @@ def test_tui_selecting_status_doctor_and_prefill_commands(
                 assert argv[:4] == ["--auth", "adc", "--colab-config", str(tmp_path / "cfg.json")]
                 assert "--verbose" in argv
 
-    _ = monkeypatch
     asyncio.run(_run())
 
 
-def test_tui_real_cli_status_and_doctor_output_render_in_log(
+def test_tui_explicit_sink_no_global_stdout_redirect_and_update_relaunch_notice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rt, _ = _make_runtime(tmp_path)
+    monkeypatch.setattr("localcolab.tui.run_doctor", lambda **_kwargs: [])
     monkeypatch.setattr(
-        "localcolab.doctor.run_doctor",
-        lambda **_kwargs: [],
-    )
-    monkeypatch.setattr(
-        "localcolab.doctor.format_doctor_report",
+        "localcolab.tui.format_doctor_report",
         lambda _checks, **_kwargs: ("Doctor: all mocked checks passed.", 0),
     )
+
+    def _fake_update(*, out: Any = None, **_kwargs: Any) -> int:
+        assert out is not None
+        assert out is not sys.stdout
+        assert out is not sys.stderr
+        out.write("Updated LocalColab successfully.\n")
+        out.flush()
+        return 0
+
+    monkeypatch.setattr("localcolab.tui.run_update", _fake_update)
+
+    def _forbid_redirect(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("TUI must not use global redirect_stdout/redirect_stderr")
+
+    monkeypatch.setattr(contextlib, "redirect_stdout", _forbid_redirect)
+    monkeypatch.setattr(contextlib, "redirect_stderr", _forbid_redirect)
+
+    real_writes: list[str] = []
 
     async def _run() -> None:
         tui = LocalColabTuiApp(runtime=rt)
         async with tui.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.05)
+            active_stdout = sys.stdout
+            active_stderr = sys.stderr
+            orig_out_write = active_stdout.write
+            orig_err_write = active_stderr.write
+
+            def _spy_out(text: str) -> int:
+                real_writes.append(f"out:{text}")
+                return orig_out_write(text)
+
+            def _spy_err(text: str) -> int:
+                real_writes.append(f"err:{text}")
+                return orig_err_write(text)
+
+            monkeypatch.setattr(active_stdout, "write", _spy_out)
+            monkeypatch.setattr(active_stderr, "write", _spy_err)
+
             tui.execute_command_line("status")
             await _wait_until(
                 pilot, lambda: "No active LocalColab session" in tui.get_output_text()
@@ -267,7 +297,16 @@ def test_tui_real_cli_status_and_doctor_output_render_in_log(
                 pilot, lambda: "Doctor: all mocked checks passed." in tui.get_output_text()
             )
 
+            tui.execute_command_line("update")
+            await _wait_until(
+                pilot,
+                lambda: "Exit the TUI (`exit` or Ctrl+Q) and relaunch" in tui.get_output_text(),
+            )
+            assert sys.stdout is active_stdout
+            assert sys.stderr is active_stderr
+
     asyncio.run(_run())
+    assert real_writes == []
 
 
 def test_tui_stale_banner_and_active_header_with_base_url(tmp_path: Path) -> None:
@@ -294,7 +333,6 @@ def test_tui_stale_banner_and_active_header_with_base_url(tmp_path: Path) -> Non
 
     asyncio.run(_run_stale())
 
-    # Active READY session shows `running` and Base URL in header, no stale warning.
     rt.store.clear_active(SessionStatus.STOPPED)
     rt.store.begin_provisioning(
         _make_record(
@@ -330,19 +368,16 @@ def test_tui_logout_refuses_while_session_active_and_succeeds_after_clear(tmp_pa
         async with tui.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.05)
             tui.execute_command_line("logout")
-            await pilot.pause(0.05)
+            await _wait_until(pilot, lambda: "runtime proxy tokens" in tui.get_output_text())
             out = tui.get_output_text()
             assert "sess-active-logout" in out
-            assert "runtime proxy tokens" in out
             assert "stop" in out
             assert adp.logout_calls == 0
 
-            # Once cleared (as after `stop`), logout runs.
             rt.store.clear_active(SessionStatus.STOPPED)
             tui.execute_command_line("logout")
-            await pilot.pause(0.05)
+            await _wait_until(pilot, lambda: "Signed out of Google Colab." in tui.get_output_text())
             assert adp.logout_calls == 1
-            assert "Signed out of Google Colab." in tui.get_output_text()
 
     asyncio.run(_run())
 
@@ -350,7 +385,7 @@ def test_tui_logout_refuses_while_session_active_and_succeeds_after_clear(tmp_pa
 def test_tui_login_suspends_cleanly_in_oauth2_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rt, adp = _make_runtime(tmp_path)
+    rt, _ = _make_runtime(tmp_path)
     events_order: list[str] = []
 
     class _LoginTrackingAdapter(_StubAdapter):
@@ -382,17 +417,18 @@ def test_tui_login_suspends_cleanly_in_oauth2_mode(
             assert tracking.login_calls == 1
             assert "Google Colab OAuth2 credentials are present." in tui.get_output_text()
 
-    _ = adp
     asyncio.run(_run())
 
 
-def test_tui_stop_confirmation_and_quit_leaves_session_untouched(tmp_path: Path) -> None:
+def test_tui_modals_for_stop_restart_cache_delete_and_quit_leaves_session_untouched(
+    tmp_path: Path,
+) -> None:
     rt, adp = _make_runtime(tmp_path)
     rt.store.begin_provisioning(
         _make_record(session_id="sess-keep-alive", status=SessionStatus.PROVISIONED)
     )
 
-    # Quitting via `exit` or `Ctrl+Q` never stops the active Colab session.
+    # Quitting via Ctrl+Q never stops the active Colab session.
     async def _run_quit() -> None:
         tui = LocalColabTuiApp(runtime=rt)
         async with tui.run_test(size=(120, 36)) as pilot:
@@ -404,63 +440,181 @@ def test_tui_stop_confirmation_and_quit_leaves_session_untouched(tmp_path: Path)
 
     asyncio.run(_run_quit())
 
-    # Clicking `stop` opens confirmation modal; cancel keeps session, confirm runs stop.
-    stopped_via_cli: list[list[str]] = []
+    dispatched: list[list[str]] = []
 
-    def _stop_runner(argv: list[str]) -> int:
-        stopped_via_cli.append(argv)
-        rt.store.clear_active(SessionStatus.STOPPED)
+    def _runner(argv: list[str]) -> int:
+        dispatched.append(argv)
+        if "stop" in argv:
+            rt.store.clear_active(SessionStatus.STOPPED)
         return 0
 
-    async def _run_stop_modal() -> None:
-        tui = LocalColabTuiApp(runtime=rt, cli_runner=_stop_runner)
+    async def _run_modals() -> None:
+        tui = LocalColabTuiApp(runtime=rt, cli_runner=_runner)
         async with tui.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.05)
             cmd_list = tui.query_one("#commands-list", ListView)
             stop_idx = next(i for i, c in enumerate(TUI_COMMANDS) if c.name == "stop")
+            restart_idx = next(i for i, c in enumerate(TUI_COMMANDS) if c.name == "restart")
 
+            # 1) Stop modal: cancel keeps session, confirm runs stop.
             cmd_list.index = stop_idx
             cmd_list.action_select_cursor()
             await pilot.pause(0.05)
             assert isinstance(tui.screen, ConfirmStopModal)
-            await pilot.click("#stop-cancel")
+            await pilot.click("#action-cancel")
             await pilot.pause(0.05)
-            assert stopped_via_cli == []
+            assert dispatched == []
             assert "Stop cancelled." in tui.get_output_text()
 
             cmd_list.index = stop_idx
             cmd_list.action_select_cursor()
             await pilot.pause(0.05)
             assert isinstance(tui.screen, ConfirmStopModal)
-            await pilot.click("#stop-confirm")
-            await _wait_until(pilot, lambda: len(stopped_via_cli) == 1)
+            await pilot.click("#action-confirm")
+            await _wait_until(pilot, lambda: len(dispatched) == 1)
             assert rt.store.get_active() is None
 
-    asyncio.run(_run_stop_modal())
+            # 2) Restart modal: cancel aborts, confirm runs restart.
+            cmd_list.index = restart_idx
+            cmd_list.action_select_cursor()
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            await pilot.click("#action-cancel")
+            await pilot.pause(0.05)
+            assert "Restart cancelled." in tui.get_output_text()
+            assert len(dispatched) == 1
+
+            tui.execute_command_line("restart")
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            await pilot.click("#action-confirm")
+            await _wait_until(pilot, lambda: len(dispatched) == 2)
+            assert "restart" in dispatched[1]
+
+            # 3) Cache delete modal: cancel aborts, confirm runs cache delete.
+            tui.execute_command_line("cache delete build-xyz")
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            await pilot.click("#action-cancel")
+            await pilot.pause(0.05)
+            assert "Cache delete cancelled." in tui.get_output_text()
+            assert len(dispatched) == 2
+
+            tui.execute_command_line("cache delete build-xyz")
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            await pilot.click("#action-confirm")
+            await _wait_until(pilot, lambda: len(dispatched) == 3)
+            assert dispatched[2][-3:] == ["cache", "delete", "build-xyz"]
+
+    asyncio.run(_run_modals())
 
 
-def test_tui_small_terminal_fallback_in_app_and_launcher(tmp_path: Path) -> None:
+def test_tui_one_mutating_command_at_a_time_and_cancelled_run_cleans_up(tmp_path: Path) -> None:
+    rt, adp = _make_runtime(tmp_path)
+    started = threading.Event()
+    release = threading.Event()
+
+    def _blocking_run(argv: list[str]) -> int:
+        if "run" in argv:
+            rt.store.begin_provisioning(
+                _make_record(session_id="sess-cancel-cleanup", status=SessionStatus.PROVISIONED)
+            )
+            started.set()
+            release.wait(timeout=2.0)
+        return 0
+
+    async def _run() -> None:
+        tui = LocalColabTuiApp(runtime=rt, cli_runner=_blocking_run)
+        async with tui.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.05)
+            tui.execute_command_line("run org/model")
+            await _wait_until(pilot, started.is_set)
+
+            # Second mutating command is refused while `run` is active.
+            tui.execute_command_line("logout")
+            await pilot.pause(0.05)
+            assert "A mutating command (`run`) is already running" in tui.get_output_text()
+
+            # Read-only worker (`status`) remains non-blocking while `run` is active.
+            assert tui.is_running
+            assert len(tui.workers) >= 1
+
+            # Press Ctrl+C -> cancels `run` cooperatively and stops provisioned session.
+            await pilot.press("ctrl+c")
+            release.set()
+            await _wait_until(pilot, lambda: "Stopped LocalColab session" in tui.get_output_text())
+            assert rt.store.get_active() is None
+            assert adp.stop_calls == ["localcolab-tui"]
+            assert tui.is_running
+
+    asyncio.run(_run())
+
+
+def test_tui_cooperative_cancel_logs_follow_and_inert_plain_text(tmp_path: Path) -> None:
+    rt, _ = _make_runtime(tmp_path)
+    rt.config.log_file.parent.mkdir(parents=True, exist_ok=True)
+    rt.config.log_file.write_text(
+        "2026-12-16T00:00:00Z [cli] INFO test: [bold red]markup[/bold red]\n",
+        encoding="utf-8",
+    )
+
+    async def _run() -> None:
+        tui = LocalColabTuiApp(runtime=rt)
+        async with tui.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.05)
+
+            # Inert plain text: Rich markup, ANSI, and U+2028/U+2029 are rendered safely.
+            tui._append_log("hello [bold red]literal[/bold red] \x1b[31mred\x1b[0m a\u2028b\u2029c")
+            out = tui.get_output_text()
+            assert "[bold red]literal[/bold red]" in out
+            assert "\x1b" not in out
+            assert "\u2028" not in out
+            assert "\u2029" not in out
+
+            # Start `logs --follow`, verify output arrives, then Ctrl+C cancels cleanly.
+            tui.execute_command_line("logs --follow")
+            await _wait_until(pilot, lambda: "[bold red]markup[/bold red]" in tui.get_output_text())
+            await pilot.press("ctrl+c")
+            await _wait_until(
+                pilot,
+                lambda: not tui._active_tasks and "Cancelling logs..." in tui.get_output_text(),
+            )
+            assert tui.is_running
+
+    asyncio.run(_run())
+
+
+def test_tui_small_terminal_resize_recovery_no_color_and_dumb_term(tmp_path: Path) -> None:
     rt, _ = _make_runtime(tmp_path)
 
-    # Inside app: small terminal shows overlay instead of broken layout.
-    async def _run_small() -> None:
-        tui = LocalColabTuiApp(runtime=rt)
-        async with tui.run_test(size=(60, 15)) as pilot:
+    # Resize below 80x20 shows overlay and recovers above 80x20; NO_COLOR disables ANSI.
+    async def _run_resize_and_no_color() -> None:
+        tui = LocalColabTuiApp(runtime=rt, no_color=True)
+        assert tui.no_color is True
+        assert tui.ansi_color is False
+        async with tui.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.05)
             overlay = tui.query_one("#small-terminal-overlay", Container)
+            main_body = tui.query_one("#main-body", Horizontal)
+            assert not overlay.has_class("visible")
+
+            await pilot.resize_terminal(MIN_TUI_WIDTH - 10, MIN_TUI_HEIGHT - 5)
+            await pilot.pause(0.05)
             assert overlay.has_class("visible")
+            assert main_body.has_class("hidden-for-small")
             msg = str(tui.query_one("#small-terminal-message", Static).render())
-            assert "60x15" in msg
-            assert "80x20" in msg
+            assert f"{MIN_TUI_WIDTH}x{MIN_TUI_HEIGHT}" in msg
             assert "localcolab shell --plain" in msg
 
-            await pilot.click("#btn-plain-shell")
+            await pilot.resize_terminal(MIN_TUI_WIDTH + 10, MIN_TUI_HEIGHT + 5)
             await pilot.pause(0.05)
-            assert tui.fallback_to_plain is True
+            assert not overlay.has_class("visible")
+            assert not main_body.has_class("hidden-for-small")
 
-    asyncio.run(_run_small())
+    asyncio.run(_run_resize_and_no_color())
 
-    # Pre-launch terminal check offers plain shell cleanly without launching broken TUI.
+    # Pre-launch small terminal falls back cleanly to plain shell.
     out = io.StringIO()
     err = io.StringIO()
     rc = launch_tui(
@@ -470,16 +624,29 @@ def test_tui_small_terminal_fallback_in_app_and_launcher(tmp_path: Path) -> None
         stderr=err,
         terminal_size=(60, 15),
         confirm_plain=lambda: True,
+        env={},
     )
     assert rc == 0
     assert "too small" in out.getvalue()
     assert "localcolab shell --plain" in out.getvalue()
-    assert "Available commands:" not in out.getvalue()
     assert "Type 'help' for commands, 'exit' to quit." in out.getvalue()
 
+    # TERM=dumb falls back cleanly to plain shell without launching Textual.
+    out_dumb = io.StringIO()
+    rc_dumb = launch_tui(
+        runtime=rt,
+        stdin=io.StringIO("exit\n"),
+        stdout=out_dumb,
+        stderr=io.StringIO(),
+        env={"TERM": "dumb"},
+    )
+    assert rc_dumb == 0
+    assert "TERM=dumb" in out_dumb.getvalue()
+    assert "Type 'help' for commands, 'exit' to quit." in out_dumb.getvalue()
 
-def test_tui_ctrl_c_interrupts_without_quitting_and_secrets_never_appear(tmp_path: Path) -> None:
-    rt, adp = _make_runtime(tmp_path)
+
+def test_tui_secrets_redaction_history_and_f1_help(tmp_path: Path) -> None:
+    rt, _ = _make_runtime(tmp_path)
     secret_key = "lc_sk_tui_secret_987654"
     oauth_secret = "ya29.secret_oauth_token_abc"
     rt.registry.register(secret_key)
@@ -494,27 +661,14 @@ def test_tui_ctrl_c_interrupts_without_quitting_and_secrets_never_appear(tmp_pat
             )
 
     rt.adapter = _FailingAuthAdapter()  # type: ignore[assignment]
-    started = threading.Event()
-    release = threading.Event()
-
-    def _blocking_runner(argv: list[str]) -> int:
-        if "run" in argv:
-            rt.store.begin_provisioning(
-                _make_record(session_id="sess-interrupt-tui", status=SessionStatus.PROVISIONED)
-            )
-            started.set()
-            release.wait(timeout=2.0)
-        return 0
 
     async def _run() -> None:
-        tui = LocalColabTuiApp(runtime=rt, cli_runner=_blocking_runner)
+        tui = LocalColabTuiApp(runtime=rt)
         async with tui.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.05)
-            # Trigger login error with secrets -> secrets redacted.
             tui.execute_command_line("login")
             await pilot.pause(0.05)
 
-            # Submit chat command with secret -> never stored in in-memory history or shown.
             inp = tui.query_one("#command-input", Input)
             inp.value = f"chat --api-key {secret_key} ping"
             await pilot.press("enter")
@@ -523,21 +677,6 @@ def test_tui_ctrl_c_interrupts_without_quitting_and_secrets_never_appear(tmp_pat
             assert secret_key not in tui.get_output_text()
             assert oauth_secret not in tui.get_output_text()
 
-            # Start blocking run, then press Ctrl+C -> interrupts without quitting or stopping.
-            tui.execute_command_line("run org/model")
-            await _wait_until(pilot, started.is_set)
-            await pilot.press("ctrl+c")
-            await pilot.pause(0.05)
-            release.set()
-
-            out = tui.get_output_text()
-            assert "Interrupted." in out
-            assert "sess-interrupt-tui" in out
-            assert "stop" in out
-            assert tui.is_running
-            assert adp.stop_calls == []
-
-            # F1 opens HelpModal and Esc closes it.
             await pilot.press("f1")
             await pilot.pause(0.05)
             assert isinstance(tui.screen, HelpModal)
@@ -575,7 +714,6 @@ def test_tui_staged_progress_and_chat_render_cleanly(tmp_path: Path) -> None:
         tui = LocalColabTuiApp(runtime=rt, http_open=lambda *_a, **_kw: _FakeResp())
         async with tui.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.05)
-            # Verify StageProgressReporter through _TuiLineStream emits zero ANSI escapes.
             lines: list[str] = []
             stream = _TuiLineStream(lines.append)
             reporter = StageProgressReporter(stream=stream, verbose=False)
@@ -622,14 +760,12 @@ def test_cli_entry_points_tui_shell_plain_and_non_tty(
     monkeypatch.setattr("localcolab.tui.launch_tui", _fake_launch_tui)
     monkeypatch.setattr("localcolab.shell.InteractiveShell", _FakeShell)
 
-    # Non-TTY `localcolab` prints help and exits 0.
     monkeypatch.setattr("localcolab.cli._is_interactive_tty", lambda: False)
     res_help = runner.invoke(app, [])
     assert res_help.exit_code == 0
     assert "Usage:" in res_help.stdout
     assert "tui" in res_help.stdout
 
-    # Explicit `localcolab tui` opens TUI with global options.
     cfg = tmp_path / "colab.json"
     res_tui = runner.invoke(app, ["--auth", "adc", "--verbose", "--colab-config", str(cfg), "tui"])
     assert res_tui.exit_code == 0
@@ -638,7 +774,6 @@ def test_cli_entry_points_tui_shell_plain_and_non_tty(
     assert tui_calls[0]["verbose"] is True
     assert tui_calls[0]["colab_config"] == cfg
 
-    # `localcolab shell --plain` opens plain shell.
     res_plain = runner.invoke(app, ["shell", "--plain"])
     assert res_plain.exit_code == 0
     assert len(shell_calls) == 1

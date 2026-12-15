@@ -340,26 +340,27 @@ def _handle_error(
     raise typer.Exit(code=err.exit_code) from None
 
 
-def _render_session_summary(outcome: ProvisionOutcome, *, heading: str) -> None:
+def _render_session_summary(
+    outcome: ProvisionOutcome,
+    *,
+    heading: str,
+    emit: Callable[[str], None] = typer.echo,
+) -> None:
     """Print a structured Phase 1 session summary."""
     rec = outcome.record
     info = outcome.colab_info
-    typer.echo(sanitize_control_chars(heading))
-    typer.echo(f"  Session ID:        {sanitize_control_chars(rec.session_id)}")
-    typer.echo(f"  Colab session:     {sanitize_control_chars(rec.colab_session_name)}")
+    emit(sanitize_control_chars(heading))
+    emit(f"  Session ID:        {sanitize_control_chars(rec.session_id)}")
+    emit(f"  Colab session:     {sanitize_control_chars(rec.colab_session_name)}")
     endpoint = rec.colab_endpoint or info.endpoint or ""
-    typer.echo(f"  Colab endpoint:    {sanitize_control_chars(endpoint)}")
-    typer.echo(f"  Model:             {sanitize_control_chars(rec.model_input)}")
-    typer.echo(f"  Requested GPU:     {sanitize_control_chars(rec.requested_gpu or 'auto')}")
-    typer.echo(
-        f"  Actual GPU:        {sanitize_control_chars(rec.actual_gpu or info.hardware or '')}"
-    )
-    typer.echo(
-        f"  Machine shape:     {sanitize_control_chars(rec.machine_shape or info.shape or '')}"
-    )
-    typer.echo(f"  Local port target: 127.0.0.1:{rec.local_port}")
+    emit(f"  Colab endpoint:    {sanitize_control_chars(endpoint)}")
+    emit(f"  Model:             {sanitize_control_chars(rec.model_input)}")
+    emit(f"  Requested GPU:     {sanitize_control_chars(rec.requested_gpu or 'auto')}")
+    emit(f"  Actual GPU:        {sanitize_control_chars(rec.actual_gpu or info.hardware or '')}")
+    emit(f"  Machine shape:     {sanitize_control_chars(rec.machine_shape or info.shape or '')}")
+    emit(f"  Local port target: 127.0.0.1:{rec.local_port}")
     for note in outcome.notes:
-        typer.echo(f"  Note:              {sanitize_control_chars(note)}")
+        emit(f"  Note:              {sanitize_control_chars(note)}")
 
 
 _ALLOWED_LOG_SOURCES = frozenset({"all", "cli", "agent", "llama-server"})
@@ -394,68 +395,80 @@ def _parse_build_transfer_mode(raw: str | BuildTransferMode) -> BuildTransferMod
         ) from exc
 
 
-def _render_stop_report(result: StopResult) -> None:
+def _render_stop_report(
+    result: StopResult,
+    *,
+    emit: Callable[[str], None] = typer.echo,
+) -> None:
     """Print structured Phase 5 cleanup report for a stopped session."""
-    typer.echo(f"Stopped LocalColab session `{sanitize_control_chars(result.session_name)}`:")
+    emit(f"Stopped LocalColab session `{sanitize_control_chars(result.session_name)}`:")
     local_access = "yes" if result.local_access_closed else "no"
     if result.terminated_local_pids:
         pids_str = ", ".join(str(pid) for pid in result.terminated_local_pids)
         local_access = f"{local_access} (terminated PIDs: {pids_str})"
-    typer.echo(f"  Local access closed: {local_access}")
+    emit(f"  Local access closed: {local_access}")
     remote_release = "confirmed (Colab runtime released)" if result.confirmed else "not confirmed"
-    typer.echo(f"  Remote release:      {remote_release}")
+    emit(f"  Remote release:      {remote_release}")
     if result.orphan_check_performed:
         orphan_status = (
             "0 orphaned local processes"
             if not result.orphaned_pids
             else f"warning: remaining PID(s) {result.orphaned_pids}"
         )
-        typer.echo(f"  Orphan check:        {orphan_status}")
+        emit(f"  Orphan check:        {orphan_status}")
     state_cleared = "yes" if result.confirmed else "no (marked cleanup_unknown)"
-    typer.echo(f"  State cleared:       {state_cleared}")
+    emit(f"  State cleared:       {state_cleared}")
     if result.next_action:
-        typer.echo(f"  Next action:         {sanitize_control_chars(result.next_action)}")
+        emit(f"  Next action:         {sanitize_control_chars(result.next_action)}")
     if result.message:
-        typer.echo(sanitize_control_chars(result.message))
+        emit(sanitize_control_chars(result.message))
 
 
-def _render_restart_diff(diff: RestartDiff) -> None:
+def _render_restart_diff(
+    diff: RestartDiff,
+    *,
+    emit: Callable[[str], None] = typer.echo,
+) -> None:
     """Print structured Phase 5 restart comparison and build cache reuse summary."""
-    typer.echo("")
-    typer.echo("Restart summary:")
-    typer.echo(
+    emit("")
+    emit("Restart summary:")
+    emit(
         f"  Previous session:  {sanitize_control_chars(diff.previous_session_id)} "
         f"(status: {sanitize_control_chars(diff.previous_status)})"
     )
     if diff.was_disconnected:
-        typer.echo(
+        emit(
             "  Runtime notice:    Previous session was disconnected; provisioned a fresh "
             "Colab runtime instead of claiming recovery of the lost runtime."
         )
     if diff.gpu_changed:
         prev_gpu = sanitize_control_chars(diff.previous_gpu or "unknown")
         new_gpu = sanitize_control_chars(diff.new_gpu or "unknown")
-        typer.echo(f"  GPU change:        {prev_gpu} -> {new_gpu}")
+        emit(f"  GPU change:        {prev_gpu} -> {new_gpu}")
     else:
         gpu_label = sanitize_control_chars(diff.new_gpu or diff.previous_gpu or "auto")
-        typer.echo(f"  GPU:               unchanged ({gpu_label})")
+        emit(f"  GPU:               unchanged ({gpu_label})")
     if diff.quant_changed:
         prev_q = sanitize_control_chars(diff.previous_quant or "unknown")
         new_q = sanitize_control_chars(diff.new_quant or "unknown")
-        typer.echo(f"  Quantization:      {prev_q} -> {new_q}")
+        emit(f"  Quantization:      {prev_q} -> {new_q}")
     if diff.context_changed:
-        typer.echo(f"  Context length:    {diff.previous_context} -> {diff.new_context}")
+        emit(f"  Context length:    {diff.previous_context} -> {diff.new_context}")
     if diff.parallel_changed:
-        typer.echo(f"  Parallel target:   {diff.previous_parallel} -> {diff.new_parallel}")
+        emit(f"  Parallel target:   {diff.previous_parallel} -> {diff.new_parallel}")
     cache_label = "reused cached build" if diff.build_reused_cache else "prepared fresh build"
-    typer.echo(f"  Build cache:       {cache_label}")
+    emit(f"  Build cache:       {cache_label}")
     if diff.build_transfer_path is not None:
-        typer.echo(f"  Build transfer:    {diff.build_transfer_path.value}")
+        emit(f"  Build transfer:    {diff.build_transfer_path.value}")
     for note in diff.notes:
-        typer.echo(f"  Note:              {sanitize_control_chars(note)}")
+        emit(f"  Note:              {sanitize_control_chars(note)}")
 
 
-def _render_phase3_summary(outcome: Phase3ServeOutcome) -> None:
+def _render_phase3_summary(
+    outcome: Phase3ServeOutcome,
+    *,
+    emit: Callable[[str], None] = typer.echo,
+) -> None:
     """Print structured Phase 3 serving, selection, and build summary."""
     rec = outcome.provision.record
     info = outcome.provision.colab_info
@@ -478,34 +491,36 @@ def _render_phase3_summary(outcome: Phase3ServeOutcome) -> None:
     build_source = "cached" if outcome.build_result.reused_cache else "built in Colab"
     transfer_path = _extract_transfer_path(outcome.build_result)
 
-    typer.echo("LocalColab session ready inside Colab (Phase 3):")
-    typer.echo(f"  Session ID:        {sanitize_control_chars(rec.session_id)}")
-    typer.echo(f"  Colab session:     {sanitize_control_chars(rec.colab_session_name)}")
+    emit("LocalColab session ready inside Colab (Phase 3):")
+    emit(f"  Session ID:        {sanitize_control_chars(rec.session_id)}")
+    emit(f"  Colab session:     {sanitize_control_chars(rec.colab_session_name)}")
     ep = rec.colab_endpoint or info.endpoint or ""
-    typer.echo(f"  Colab endpoint:    {sanitize_control_chars(ep)}")
-    typer.echo(f"  Model:             {sanitize_control_chars(outcome.descriptor.repo_id)}")
-    typer.echo(
-        f"  Quantization:      {sanitize_control_chars(outcome.selection.variant.quant_name)}"
-    )
+    emit(f"  Colab endpoint:    {sanitize_control_chars(ep)}")
+    emit(f"  Model:             {sanitize_control_chars(outcome.descriptor.repo_id)}")
+    emit(f"  Quantization:      {sanitize_control_chars(outcome.selection.variant.quant_name)}")
     req_gpu = rec.requested_gpu or outcome.gpu_plan.preferred_gpu or ""
-    typer.echo(f"  Requested GPU:     {sanitize_control_chars(req_gpu)}")
+    emit(f"  Requested GPU:     {sanitize_control_chars(req_gpu)}")
     act_gpu = rec.actual_gpu or info.hardware or ""
-    typer.echo(f"  Actual GPU:        {sanitize_control_chars(act_gpu)}")
-    typer.echo(
+    emit(f"  Actual GPU:        {sanitize_control_chars(act_gpu)}")
+    emit(
         f"  llama.cpp build:   {sanitize_control_chars(outcome.build_result.entry.build_id)} "
         f"({build_source})"
     )
-    typer.echo(f"  Build transfer:    {transfer_path.value}")
-    typer.echo(f"  Context length:    {effective_ctx}")
-    typer.echo(f"  Parallel target:   {effective_parallel}")
-    typer.echo(f"  KV cache:          {effective_kv}")
-    typer.echo(f"  Tool calling:      {tool_status}")
-    typer.echo(f"  Local port target: 127.0.0.1:{rec.local_port}")
+    emit(f"  Build transfer:    {transfer_path.value}")
+    emit(f"  Context length:    {effective_ctx}")
+    emit(f"  Parallel target:   {effective_parallel}")
+    emit(f"  KV cache:          {effective_kv}")
+    emit(f"  Tool calling:      {tool_status}")
+    emit(f"  Local port target: 127.0.0.1:{rec.local_port}")
     for note in outcome.notes:
-        typer.echo(f"  Note:              {sanitize_control_chars(note)}")
+        emit(f"  Note:              {sanitize_control_chars(note)}")
 
 
-def _render_phase4_summary(session: ActiveGatewaySession) -> None:
+def _render_phase4_summary(
+    session: ActiveGatewaySession,
+    *,
+    emit: Callable[[str], None] = typer.echo,
+) -> None:
     """Print Spec Section 1 / Section 9 startup summary for the local API gateway."""
     outcome = session.outcome
     p3 = outcome.phase3
@@ -531,39 +546,39 @@ def _render_phase4_summary(session: ActiveGatewaySession) -> None:
         "supported" if outcome.readiness.tool_calling_supported else "warning (basic chat active)"
     )
 
-    typer.echo("LocalColab OpenAI-compatible API gateway ready:")
-    typer.echo(f"  Base URL:          {sanitize_control_chars(outcome.base_url)}")
-    typer.echo(
+    emit("LocalColab OpenAI-compatible API gateway ready:")
+    emit(f"  Base URL:          {sanitize_control_chars(outcome.base_url)}")
+    emit(
         f"  API key:           {sanitize_control_chars(session.api_key)} "
         "(displayed once for this session; never logged or saved)"
     )
-    typer.echo(f"  Model:             {sanitize_control_chars(p3.descriptor.repo_id)}")
-    typer.echo(f"  Quantization:      {sanitize_control_chars(p3.selection.variant.quant_name)}")
-    typer.echo(
+    emit(f"  Model:             {sanitize_control_chars(p3.descriptor.repo_id)}")
+    emit(f"  Quantization:      {sanitize_control_chars(p3.selection.variant.quant_name)}")
+    emit(
         f"  GPU:               {sanitize_control_chars(actual_gpu or '')} "
         f"(requested: {sanitize_control_chars(requested_gpu or '')})"
     )
-    typer.echo(f"  Context:           {effective_ctx}")
-    typer.echo(f"  Parallel target:   {effective_parallel}")
-    typer.echo(f"  KV cache:          {effective_kv}")
-    typer.echo(
+    emit(f"  Context:           {effective_ctx}")
+    emit(f"  Parallel target:   {effective_parallel}")
+    emit(f"  KV cache:          {effective_kv}")
+    emit(
         f"  Queue / admission: max queue {outcome.max_queue_size}, "
         f"cap {outcome.admission_rate_per_sec:g} req/s"
     )
-    typer.echo(f"  llama.cpp build:   {sanitize_control_chars(build_id)} ({build_source})")
-    typer.echo(f"  Build transfer:    {transfer_path.value}")
-    typer.echo(f"  Tool calling:      {tool_status}")
+    emit(f"  llama.cpp build:   {sanitize_control_chars(build_id)} ({build_source})")
+    emit(f"  Build transfer:    {transfer_path.value}")
+    emit(f"  Tool calling:      {tool_status}")
     if outcome.port_fallback_used:
-        typer.echo(
+        emit(
             f"  Port fallback:     Preferred port {outcome.preferred_port} was unavailable; "
             f"selected local port {outcome.local_port}."
         )
 
-    typer.echo("")
-    typer.echo("Readiness checks:")
+    emit("")
+    emit("Readiness checks:")
     for item in outcome.readiness.checks:
         status_tag = "PASS" if item.passed else ("WARN" if not item.blocking else "FAIL")
-        typer.echo(
+        emit(
             f"  [{status_tag}] {sanitize_control_chars(item.name)}: "
             f"{sanitize_control_chars(item.detail)}"
         )
@@ -581,13 +596,13 @@ def _render_phase4_summary(session: ActiveGatewaySession) -> None:
         else "unavailable"
     )
     streaming_display = "verified" if outcome.readiness.streaming_verified else "unverified"
-    typer.echo(f"  Response speed:    {speed_display}")
-    typer.echo(f"  Chat latency:      {latency_display}")
-    typer.echo(f"  Streaming:         {streaming_display}")
+    emit(f"  Response speed:    {speed_display}")
+    emit(f"  Chat latency:      {latency_display}")
+    emit(f"  Streaming:         {streaming_display}")
     for warning in outcome.readiness.warnings:
-        typer.echo(f"  Warning:           {sanitize_control_chars(warning)}")
+        emit(f"  Warning:           {sanitize_control_chars(warning)}")
     for note in outcome.notes:
-        typer.echo(f"  Note:              {sanitize_control_chars(note)}")
+        emit(f"  Note:              {sanitize_control_chars(note)}")
 
 
 def _default_wait_for_shutdown(
@@ -599,6 +614,7 @@ def _default_wait_for_shutdown(
     logger: logging.Logger | None = None,
     telemetry_interval: float = 2.0,
     on_warning: Callable[[IdleWarningEvent], None] | None = None,
+    on_disconnect: Callable[[str], None] | None = None,
 ) -> None:
     """Monitor gateway/tunnel health, idle warnings, and telemetry until `stop_event` is set."""
     disconnect_announced = False
@@ -615,11 +631,14 @@ def _default_wait_for_shutdown(
                 or session.inference_tunnel.describe_disconnect()
                 or "unknown"
             )
-            typer.echo(
+            disconnect_msg = (
                 f"Local API unavailable: {sanitize_control_chars(reason)} "
-                "Run `localcolab restart` to start a new session or `localcolab stop` to clean up.",
-                err=True,
+                "Run `localcolab restart` to start a new session or `localcolab stop` to clean up."
             )
+            if on_disconnect is not None:
+                on_disconnect(disconnect_msg)
+            else:
+                typer.echo(disconnect_msg, err=True)
 
         gw_metrics = session.gateway.get_metrics()
         if idle_monitor is not None:
@@ -1218,7 +1237,12 @@ def stop_command(ctx: typer.Context) -> None:
     _render_stop_report(result)
 
 
-def _render_cache_entry(entry: CacheEntryMetadata, *, verbose: bool) -> None:
+def _render_cache_entry(
+    entry: CacheEntryMetadata,
+    *,
+    verbose: bool,
+    emit: Callable[[str], None] = typer.echo,
+) -> None:
     """Print structured metadata for a cached llama.cpp build."""
     profile = entry.profile
     size_mib = entry.archive_size_bytes / (1024 * 1024)
@@ -1231,23 +1255,23 @@ def _render_cache_entry(entry: CacheEntryMetadata, *, verbose: bool) -> None:
         if entry.drive_remote_path
         else "not uploaded"
     )
-    typer.echo(f"Build ID:         {sanitize_control_chars(entry.build_id)}")
-    typer.echo(
+    emit(f"Build ID:         {sanitize_control_chars(entry.build_id)}")
+    emit(
         f"  llama.cpp:      {sanitize_control_chars(profile.llama_cpp_tag)} "
         f"({sanitize_control_chars(profile.llama_cpp_commit[:10])})"
     )
-    typer.echo(f"  Profile ver:    {profile.build_profile_version}")
-    typer.echo(
+    emit(f"  Profile ver:    {profile.build_profile_version}")
+    emit(
         f"  GPU:            {sanitize_control_chars(profile.gpu_name)} "
         f"(CC {sanitize_control_chars(profile.gpu_compute_capability)}, "
         f"{sanitize_control_chars(profile.cuda_arch)})"
     )
-    typer.echo(f"  CUDA:           {sanitize_control_chars(profile.cuda_version)}")
-    typer.echo(f"  Driver:         {sanitize_control_chars(profile.driver_version)}")
-    typer.echo(f"  Created:        {entry.created_at.isoformat()}")
-    typer.echo(f"  Size:           {size_mib:.2f} MiB")
-    typer.echo(f"  SHA-256:        {sanitize_control_chars(sha_display)}")
-    typer.echo(f"  Google Drive:   {drive_status}")
+    emit(f"  CUDA:           {sanitize_control_chars(profile.cuda_version)}")
+    emit(f"  Driver:         {sanitize_control_chars(profile.driver_version)}")
+    emit(f"  Created:        {entry.created_at.isoformat()}")
+    emit(f"  Size:           {size_mib:.2f} MiB")
+    emit(f"  SHA-256:        {sanitize_control_chars(sha_display)}")
+    emit(f"  Google Drive:   {drive_status}")
 
 
 @cache_app.command("list")

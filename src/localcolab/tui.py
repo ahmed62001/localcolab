@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import io
+import os
 import shlex
 import shutil
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TextIO
 
+from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
@@ -20,21 +22,37 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.suggester import SuggestFromList
 from textual.widgets import Button, Footer, Input, Label, ListItem, ListView, RichLog, Static
+from textual.worker import Worker
 
 from localcolab import __version__
-from localcolab.errors import ErrorCategory, LocalColabError
-from localcolab.logging import redact_secrets, sanitize_control_chars, sanitize_terminal_text
+from localcolab.doctor import format_doctor_report, run_doctor
+from localcolab.errors import (
+    CacheCorruptError,
+    DriveUploadError,
+    ErrorCategory,
+    InvalidInputError,
+    InvalidStateError,
+    LocalColabError,
+)
+from localcolab.logging import (
+    follow_redacted_logs,
+    read_combined_redacted_logs,
+    redact_secrets,
+    sanitize_control_chars,
+    sanitize_terminal_text,
+)
 from localcolab.models import AuthMode, SessionRecord, SessionStatus
-from localcolab.progress import format_elapsed
+from localcolab.monitoring import build_status_snapshot, format_status_snapshot
+from localcolab.progress import StageProgressReporter, format_elapsed
+from localcolab.protocol import BuildTransferMode
 from localcolab.shell import (
-    _RUNTIME_ACTIVE_STATUSES,
     InteractiveShell,
-    _default_cli_invoker,
     _format_banner_session_summary,
     _line_looks_sensitive,
     execute_chat_command,
     resolve_auth_summary,
 )
+from localcolab.updater import run_update
 
 if TYPE_CHECKING:
     from localcolab.cli import CliRuntime
@@ -42,7 +60,18 @@ if TYPE_CHECKING:
 MIN_TUI_WIDTH = 80
 MIN_TUI_HEIGHT = 20
 
-CommandActionKind = Literal["run_direct", "confirm_stop", "prefill", "clear", "exit", "help"]
+CommandActionKind = Literal[
+    "run_direct",
+    "confirm_stop",
+    "confirm_restart",
+    "prefill",
+    "clear",
+    "exit",
+    "help",
+]
+
+_ALLOWED_LOG_SOURCES = frozenset({"all", "cli", "agent", "llama-server"})
+_MUTATING_COMMANDS = frozenset({"run", "restart", "stop", "login", "logout", "update"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +116,7 @@ TUI_COMMANDS: tuple[TuiCommandSpec, ...] = (
     ),
     TuiCommandSpec(
         name="logs [opts]",
-        description="Show logs (use `logs --follow`; Ctrl+C returns to TUI)",
+        description="Show logs (use `logs --follow`; Ctrl+C interrupts)",
         action_kind="prefill",
         prefill_text="logs ",
     ),
@@ -100,7 +129,7 @@ TUI_COMMANDS: tuple[TuiCommandSpec, ...] = (
     TuiCommandSpec(
         name="restart",
         description="Restart the active or previous session",
-        action_kind="run_direct",
+        action_kind="confirm_restart",
         prefill_text="restart",
     ),
     TuiCommandSpec(
@@ -157,9 +186,24 @@ COMMAND_COMPLETIONS: list[str] = [
     "quit",
 ]
 
-_CLI_SUBCOMMANDS = frozenset(
-    {"status", "run", "logs", "restart", "stop", "cache", "doctor", "update"}
-)
+
+def is_no_color_env(env: Mapping[str, str] | None = None) -> bool:
+    """Return True when `NO_COLOR` is set and non-empty (per no-color.org)."""
+    source = os.environ if env is None else env
+    return bool(source.get("NO_COLOR", ""))
+
+
+def is_dumb_terminal(env: Mapping[str, str] | None = None) -> bool:
+    """Return True when `TERM` is set to `dumb`."""
+    source = os.environ if env is None else env
+    return source.get("TERM", "").strip().lower() == "dumb"
+
+
+def sanitize_tui_text(text: str, *, extra_secrets: tuple[str, ...] = ()) -> str:
+    """Redact secrets and strip ANSI/OSC/control chars including U+2028/U+2029."""
+    redacted = redact_secrets(text, extra_secrets=extra_secrets)
+    cleaned = sanitize_terminal_text(redacted)
+    return cleaned.replace("\u2028", "").replace("\u2029", "")
 
 
 def _get_terminal_size() -> tuple[int, int]:
@@ -169,7 +213,7 @@ def _get_terminal_size() -> tuple[int, int]:
 
 
 class _TuiLineStream(io.StringIO):
-    """Non-TTY line-buffered text stream forwarding lines safely into the TUI log."""
+    """Non-TTY line-buffered text stream forwarding lines safely into an explicit sink."""
 
     def __init__(self, on_line: Callable[[str], None]) -> None:
         super().__init__()
@@ -201,26 +245,40 @@ class _TuiLineStream(io.StringIO):
                 self._on_line(remainder)
 
 
-class ConfirmStopModal(ModalScreen[bool]):
-    """Confirmation dialog before stopping an active Colab session."""
+class TuiOutputSink:
+    """Explicit thread-safe output and progress sink routing lines to the TUI log."""
+
+    def __init__(self, emit_line: Callable[[str], None]) -> None:
+        self._emit_line = emit_line
+
+    def write_line(self, line: str) -> None:
+        for part in line.splitlines() or [""]:
+            self._emit_line(part)
+
+    def as_text_stream(self) -> _TuiLineStream:
+        return _TuiLineStream(self.write_line)
+
+
+class ConfirmActionModal(ModalScreen[bool]):
+    """Modal confirmation dialog for destructive or session-disrupting actions."""
 
     DEFAULT_CSS = """
-    ConfirmStopModal {
+    ConfirmActionModal {
         align: center middle;
     }
-    #confirm-stop-box {
-        width: 60;
+    #confirm-action-box {
+        width: 64;
         height: auto;
         border: round $warning;
         background: $surface;
         padding: 1 2;
     }
-    #confirm-stop-buttons {
+    #confirm-action-buttons {
         height: auto;
         align: right middle;
         margin-top: 1;
     }
-    #confirm-stop-buttons Button {
+    #confirm-action-buttons Button {
         margin-left: 1;
     }
     """
@@ -231,29 +289,55 @@ class ConfirmStopModal(ModalScreen[bool]):
         Binding("y", "confirm", "Yes"),
     ]
 
-    def __init__(self, session_summary: str) -> None:
+    def __init__(
+        self,
+        *,
+        title: str,
+        message: str,
+        confirm_label: str = "Confirm",
+        confirm_variant: Literal["default", "primary", "success", "warning", "error"] = "warning",
+    ) -> None:
         super().__init__()
-        self._session_summary = session_summary
+        self._modal_title = title
+        self._modal_message = message
+        self._confirm_label = confirm_label
+        self._confirm_variant = confirm_variant
 
     def compose(self) -> ComposeResult:
-        with Container(id="confirm-stop-box"):
-            yield Label("Confirm stop", classes="modal-title")
-            yield Static(
-                f"Stop the active LocalColab session and release its Colab runtime?\n"
-                f"{sanitize_control_chars(self._session_summary)}"
-            )
-            with Horizontal(id="confirm-stop-buttons"):
-                yield Button("Cancel", id="stop-cancel", variant="default")
-                yield Button("Stop Session", id="stop-confirm", variant="error")
+        with Container(id="confirm-action-box"):
+            yield Label(Text(sanitize_tui_text(self._modal_title)), classes="modal-title")
+            yield Static(Text(sanitize_tui_text(self._modal_message)), id="confirm-action-message")
+            with Horizontal(id="confirm-action-buttons"):
+                yield Button("Cancel", id="action-cancel", variant="default")
+                yield Button(
+                    self._confirm_label,
+                    id="action-confirm",
+                    variant=self._confirm_variant,
+                )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "stop-confirm")
+        self.dismiss(event.button.id == "action-confirm")
 
     def action_cancel(self) -> None:
         self.dismiss(False)
 
     def action_confirm(self) -> None:
         self.dismiss(True)
+
+
+class ConfirmStopModal(ConfirmActionModal):
+    """Confirmation dialog before stopping an active Colab session."""
+
+    def __init__(self, session_summary: str) -> None:
+        super().__init__(
+            title="Confirm stop",
+            message=(
+                "Stop the active LocalColab session and release its Colab runtime?\n"
+                f"{sanitize_tui_text(session_summary)}"
+            ),
+            confirm_label="Stop Session",
+            confirm_variant="error",
+        )
 
 
 class HelpModal(ModalScreen[None]):
@@ -299,7 +383,7 @@ class HelpModal(ModalScreen[None]):
             "Key Bindings:",
             "  Tab                  Switch focus (Input / Available commands / Output)",
             "  Up / Down            Browse in-memory command history (when input focused)",
-            "  Ctrl+C               Interrupt running command (never stops Colab session)",
+            "  Ctrl+C               Cancel active command (never stops Colab on quit)",
             "  Ctrl+Q               Exit TUI (never stops Colab session)",
             "  F1                   Toggle this help overlay",
         ]
@@ -322,6 +406,215 @@ class CommandListItem(ListItem):
         label = f"{spec.name}\n  {spec.description}"
         super().__init__(Label(label), id=f"cmd-item-{index}")
         self.spec = spec
+
+
+@dataclass
+class _ActiveTask:
+    task_id: int
+    cmd: str
+    mutating: bool
+    cancel_event: threading.Event
+    worker: Worker[Any] | None = None
+    started_at: float = 0.0
+    stage: str = ""
+
+
+def _is_mutating_command(cmd: str, args: list[str]) -> bool:
+    if cmd in _MUTATING_COMMANDS:
+        return True
+    if cmd == "cache" and args:
+        return args[0].lower() in {"delete", "upload-drive"}
+    return False
+
+
+def _parse_run_args(
+    args: list[str],
+) -> tuple[str, str | None, int | None, str | None, BuildTransferMode, bool, bool]:
+    """Parse `run <model> [opts]` tokens without relying on Typer stdout."""
+    from localcolab.cli import _parse_build_transfer_mode
+
+    if not args or args[0] in {"-h", "--help"}:
+        raise InvalidInputError(
+            summary="Usage: run <model> [--gpu TIER] [--port PORT] [--hf-token-env ENV] "
+            "[--build-transfer MODE] [--skip-model-check] [--yes]",
+            suggested_fix="Provide a Hugging Face GGUF repository ID or URL.",
+        )
+
+    model_url: str | None = None
+    gpu: str | None = None
+    port: int | None = None
+    hf_token_env: str | None = None
+    build_transfer = BuildTransferMode.AUTO
+    skip_model_check = False
+    yes = False
+
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--gpu":
+            idx += 1
+            if idx >= len(args):
+                raise InvalidInputError(
+                    summary="Missing value for `--gpu`.",
+                    suggested_fix="Pass `--gpu T4|L4|G4|A100|H100`.",
+                )
+            gpu = args[idx]
+        elif tok.startswith("--gpu="):
+            gpu = tok.split("=", 1)[1]
+        elif tok == "--port":
+            idx += 1
+            if idx >= len(args):
+                raise InvalidInputError(
+                    summary="Missing value for `--port`.",
+                    suggested_fix="Pass `--port <1-65535>`.",
+                )
+            port = _parse_port_int(args[idx])
+        elif tok.startswith("--port="):
+            port = _parse_port_int(tok.split("=", 1)[1])
+        elif tok == "--hf-token-env":
+            idx += 1
+            if idx >= len(args):
+                raise InvalidInputError(
+                    summary="Missing value for `--hf-token-env`.",
+                    suggested_fix="Pass `--hf-token-env ENV_VAR_NAME`.",
+                )
+            hf_token_env = args[idx]
+        elif tok.startswith("--hf-token-env="):
+            hf_token_env = tok.split("=", 1)[1]
+        elif tok == "--build-transfer":
+            idx += 1
+            if idx >= len(args):
+                raise InvalidInputError(
+                    summary="Missing value for `--build-transfer`.",
+                    suggested_fix="Choose auto, github-release, or ssh-upload.",
+                )
+            try:
+                build_transfer = _parse_build_transfer_mode(args[idx])
+            except Exception as exc:
+                raise InvalidInputError(
+                    summary=str(exc),
+                    suggested_fix="Choose auto, github-release, or ssh-upload.",
+                ) from exc
+        elif tok.startswith("--build-transfer="):
+            try:
+                build_transfer = _parse_build_transfer_mode(tok.split("=", 1)[1])
+            except Exception as exc:
+                raise InvalidInputError(
+                    summary=str(exc),
+                    suggested_fix="Choose auto, github-release, or ssh-upload.",
+                ) from exc
+        elif tok == "--skip-model-check":
+            skip_model_check = True
+        elif tok in {"--yes", "-y"}:
+            yes = True
+        elif tok.startswith("-"):
+            raise InvalidInputError(
+                summary=f"Unsupported option `{tok}` for `run`.",
+                suggested_fix="Supported: --gpu, --port, --hf-token-env, --build-transfer, "
+                "--skip-model-check, --yes.",
+            )
+        elif model_url is None:
+            model_url = tok
+        else:
+            raise InvalidInputError(
+                summary=f"Unexpected extra argument `{tok}` for `run`.",
+                suggested_fix="Pass a single model ID or URL.",
+            )
+        idx += 1
+
+    if model_url is None:
+        raise InvalidInputError(
+            summary="Missing required `<model>` argument for `run`.",
+            suggested_fix="Run `run <hf-repo-or-url> [opts]`.",
+        )
+
+    return (model_url, gpu, port, hf_token_env, build_transfer, skip_model_check, yes)
+
+
+def _parse_port_int(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise InvalidInputError(
+            summary=f"Invalid port `{raw}`.",
+            suggested_fix="Specify a port between 1 and 65535.",
+        ) from exc
+    if not (1 <= value <= 65535):
+        raise InvalidInputError(
+            summary=f"Invalid local port {value}.",
+            cause="Port must be an integer between 1 and 65535.",
+            suggested_fix="Specify a port between 1 and 65535.",
+        )
+    return value
+
+
+def _parse_logs_args(args: list[str]) -> tuple[int, bool, str]:
+    lines = 100
+    follow = False
+    source = "all"
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok in {"--lines", "-n"}:
+            idx += 1
+            if idx >= len(args):
+                raise InvalidInputError(
+                    summary="Missing value for `--lines`.",
+                    suggested_fix="Pass `--lines <N>` where N >= 1.",
+                )
+            try:
+                lines = int(args[idx])
+            except ValueError as exc:
+                raise InvalidInputError(
+                    summary=f"Invalid `--lines` value `{args[idx]}`.",
+                    suggested_fix="Pass a positive integer for `--lines`.",
+                ) from exc
+            if lines < 1:
+                raise InvalidInputError(
+                    summary="`--lines` must be >= 1.",
+                    suggested_fix="Pass a positive integer for `--lines`.",
+                )
+        elif tok.startswith("--lines="):
+            try:
+                lines = int(tok.split("=", 1)[1])
+            except ValueError as exc:
+                raise InvalidInputError(
+                    summary=f"Invalid `--lines` value in `{tok}`.",
+                    suggested_fix="Pass a positive integer for `--lines`.",
+                ) from exc
+            if lines < 1:
+                raise InvalidInputError(
+                    summary="`--lines` must be >= 1.",
+                    suggested_fix="Pass a positive integer for `--lines`.",
+                )
+        elif tok in {"--follow", "-f"}:
+            follow = True
+        elif tok == "--source":
+            idx += 1
+            if idx >= len(args):
+                raise InvalidInputError(
+                    summary="Missing value for `--source`.",
+                    suggested_fix="Choose one of: all, cli, agent, llama-server.",
+                )
+            source = args[idx]
+        elif tok.startswith("--source="):
+            source = tok.split("=", 1)[1]
+        else:
+            raise InvalidInputError(
+                summary=f"Unsupported option `{tok}` for `logs`.",
+                suggested_fix=(
+                    "Usage: logs [--lines N] [--follow] [--source all|cli|agent|llama-server]"
+                ),
+            )
+        idx += 1
+
+    normalized_source = source.strip().lower()
+    if normalized_source not in _ALLOWED_LOG_SOURCES:
+        raise InvalidInputError(
+            summary=f"Unsupported log source '{source}'.",
+            suggested_fix="Choose one of: all, cli, agent, llama-server.",
+        )
+    return lines, follow, normalized_source
 
 
 class LocalColabTuiApp(App[int]):
@@ -443,6 +736,7 @@ class LocalColabTuiApp(App[int]):
         runtime_factory: Callable[[], CliRuntime] | None = None,
         cli_runner: Callable[[list[str]], int] | None = None,
         http_open: Callable[..., Any] | None = None,
+        no_color: bool | None = None,
     ) -> None:
         super().__init__()
         self._auth_mode = auth_mode
@@ -452,16 +746,17 @@ class LocalColabTuiApp(App[int]):
         self._runtime_factory = runtime_factory
         self._cli_runner = cli_runner
         self._http_open = http_open
+        self.no_color: bool = is_no_color_env() if no_color is None else no_color
+        if self.no_color:
+            self.ansi_color = False
 
         self._history: list[str] = []
         self._history_idx: int | None = None
 
-        self._run_lock = threading.Lock()
-        self._active_run_id: int = 0
-        self._running_command: str | None = None
-        self._running_started_at: float = 0.0
-        self._running_stage: str = ""
-        self._cancel_event = threading.Event()
+        self._state_lock = threading.Lock()
+        self._ui_thread_id: int = threading.get_ident()
+        self._next_task_id: int = 0
+        self._active_tasks: dict[int, _ActiveTask] = {}
         self.fallback_to_plain: bool = False
 
     def compose(self) -> ComposeResult:
@@ -493,6 +788,7 @@ class LocalColabTuiApp(App[int]):
         yield Footer()
 
     def on_mount(self) -> None:
+        self._ui_thread_id = threading.get_ident()
         self.refresh_status()
         self.set_interval(2.0, self.refresh_status)
         self.set_interval(0.5, self._refresh_run_status)
@@ -546,7 +842,7 @@ class LocalColabTuiApp(App[int]):
         return ()
 
     def _sanitize_text(self, text: str) -> str:
-        return sanitize_terminal_text(redact_secrets(text, extra_secrets=self._extra_secrets()))
+        return sanitize_tui_text(text, extra_secrets=self._extra_secrets())
 
     def _global_argv(self) -> list[str]:
         args: list[str] = ["--auth", self._auth_mode.value]
@@ -573,8 +869,8 @@ class LocalColabTuiApp(App[int]):
         if active_record is None:
             session_part = "Session: none"
         else:
-            model = sanitize_control_chars(active_record.repo_id or active_record.model_input)
-            gpu = sanitize_control_chars(
+            model = self._sanitize_text(active_record.repo_id or active_record.model_input)
+            gpu = self._sanitize_text(
                 active_record.actual_gpu or active_record.requested_gpu or "auto"
             )
             if active_record.status == SessionStatus.READY:
@@ -598,17 +894,17 @@ class LocalColabTuiApp(App[int]):
             state_error = self._sanitize_text(f"Warning: Could not inspect session state: {exc}")
 
         header = self.query_one("#header-bar", Static)
-        header.update(self._format_header_text(active_record))
+        header.update(Text(self._format_header_text(active_record)))
 
         banner = self.query_one("#stale-banner", Static)
         if state_error:
-            banner.update(state_error)
+            banner.update(Text(state_error))
             banner.add_class("visible")
             return
 
         _, warning = _format_banner_session_summary(active_record)
         if warning:
-            banner.update(self._sanitize_text(warning))
+            banner.update(Text(self._sanitize_text(warning)))
             banner.add_class("visible")
         else:
             banner.update("")
@@ -616,56 +912,66 @@ class LocalColabTuiApp(App[int]):
 
     def _refresh_run_status(self) -> None:
         status_widget = self.query_one("#run-status", Static)
-        if self._running_command is None:
+        with self._state_lock:
+            tasks = list(self._active_tasks.values())
+        if not tasks:
             status_widget.update("")
             status_widget.remove_class("visible")
             return
-        elapsed = format_elapsed(time.monotonic() - self._running_started_at)
-        stage_suffix = f" | {self._running_stage}" if self._running_stage else ""
+        primary = next((t for t in tasks if t.mutating), tasks[0])
+        elapsed = format_elapsed(time.monotonic() - primary.started_at)
+        stage_suffix = f" | {primary.stage}" if primary.stage else ""
+        extra = f" (+{len(tasks) - 1} background)" if len(tasks) > 1 else ""
         text = self._sanitize_text(
-            f"Running `{self._running_command}` ({elapsed}){stage_suffix}  [Ctrl+C to interrupt]"
+            f"Running `{primary.cmd}` ({elapsed}){stage_suffix}{extra}  [Ctrl+C to cancel]"
         )
-        status_widget.update(text)
+        status_widget.update(Text(text))
         status_widget.add_class("visible")
 
     def _append_log(self, text: str) -> None:
-        """Append redacted, sanitized text to `#output-log`."""
+        """Append redacted, inert plain text to `#output-log`."""
         cleaned = self._sanitize_text(text)
         log_widget = self.query_one("#output-log", RichLog)
         for line in cleaned.splitlines() or [""]:
-            log_widget.write(line)
+            # Wrap in rich.text.Text so brackets like `[bold]` are never interpreted as markup.
+            log_widget.write(Text(line))
 
-    def _append_log_threadsafe(self, run_id: int, text: str) -> None:
-        def _deliver() -> None:
-            if run_id != self._active_run_id:
-                return
-            stripped = text.strip()
-            if stripped.startswith("[stage] "):
-                self._running_stage = stripped[len("[stage] ") :].rstrip(".")
-                self._refresh_run_status()
-            elif stripped.startswith("[done] ") or stripped.startswith("[FAIL] "):
-                self._running_stage = ""
-                self._refresh_run_status()
-            self._append_log(text)
+    def _make_sink(self, task_id: int) -> TuiOutputSink:
+        def _emit(line: str) -> None:
+            def _deliver() -> None:
+                stripped = line.strip()
+                with self._state_lock:
+                    task = self._active_tasks.get(task_id)
+                    if task is not None:
+                        if stripped.startswith("[stage] "):
+                            task.stage = stripped[len("[stage] ") :].rstrip(".")
+                        elif stripped.startswith("[done] ") or stripped.startswith("[FAIL] "):
+                            task.stage = ""
+                if task is not None:
+                    self._refresh_run_status()
+                self._append_log(line)
 
-        try:
-            self.call_from_thread(_deliver)
-        except RuntimeError:
-            # Already on app thread or app is closing.
-            if threading.current_thread() is threading.main_thread() and self.is_running:
-                _deliver()
+            try:
+                if threading.get_ident() == self._ui_thread_id:
+                    _deliver()
+                else:
+                    self.call_from_thread(_deliver)
+            except RuntimeError:
+                pass
+
+        return TuiOutputSink(_emit)
 
     def get_output_text(self) -> str:
         """Return plain text currently rendered in `#output-log`."""
         log_widget = self.query_one("#output-log", RichLog)
         return "\n".join(line.text for line in log_widget.lines)
 
-    def _report_command_error(self, exc: Exception) -> None:
+    def _format_error_text(self, exc: Exception) -> str:
         secrets = self._extra_secrets()
         if isinstance(exc, LocalColabError):
-            msg = redact_secrets(exc.format_user_message(), extra_secrets=secrets)
-            self._append_log(msg)
-            return
+            return self._sanitize_text(
+                redact_secrets(exc.format_user_message(), extra_secrets=secrets)
+            )
         err = LocalColabError(
             category=ErrorCategory.INTERNAL_ERROR,
             summary="Command failed with an unexpected error.",
@@ -673,20 +979,10 @@ class LocalColabTuiApp(App[int]):
             suggested_fix="Check `status` or `logs`, or re-run with `--verbose`.",
             runtime_may_be_active=False,
         )
-        self._append_log(err.format_user_message())
+        return self._sanitize_text(err.format_user_message())
 
-    def _warn_if_run_left_active_session(self) -> None:
-        try:
-            active = self._get_runtime().store.get_active()
-        except Exception:
-            return
-        if active is not None and active.status in _RUNTIME_ACTIVE_STATUSES:
-            self._append_log(
-                f"Warning: Interrupted `run` left session '{active.session_id}' "
-                f"({active.colab_session_name}, status={active.status.value}); "
-                "a Colab runtime may still be active and consuming compute units.\n"
-                "Run 'status' to inspect or 'stop' to release the runtime."
-            )
+    def _report_command_error(self, exc: Exception) -> None:
+        self._append_log(self._format_error_text(exc))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-plain-shell":
@@ -721,26 +1017,78 @@ class LocalColabTuiApp(App[int]):
         if kind == "confirm_stop":
             self._prompt_confirm_stop()
             return
+        if kind == "confirm_restart":
+            self._prompt_confirm_restart()
+            return
         if kind == "run_direct":
             self.execute_command_line(spec.prefill_text)
 
-    def _prompt_confirm_stop(self) -> None:
-        summary = "No active session recorded."
+    def _active_session_summary(self) -> str:
         try:
             rec = self._get_runtime().store.get_active()
             if rec is not None:
                 model = rec.repo_id or rec.model_input
-                summary = f"{rec.colab_session_name} (id={rec.session_id}, model={model})"
+                return f"{rec.colab_session_name} (id={rec.session_id}, model={model})"
         except Exception:
             pass
+        return "No active session recorded."
+
+    def _prompt_confirm_stop(self, *, args: list[str] | None = None) -> None:
+        if args:
+            self._append_log("Unexpected arguments for `stop`. Usage: stop")
+            return
+        summary = self._active_session_summary()
 
         def _on_confirm(confirmed: bool | None) -> None:
             if confirmed:
-                self.execute_command_line("stop")
+                self._dispatch_parsed_command("stop", [], raw_line="stop")
             else:
                 self._append_log("Stop cancelled.")
 
         self.push_screen(ConfirmStopModal(summary), callback=_on_confirm)
+
+    def _prompt_confirm_restart(self, *, args: list[str] | None = None) -> None:
+        if args:
+            self._append_log("Unexpected arguments for `restart`. Usage: restart")
+            return
+        summary = self._active_session_summary()
+
+        def _on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._dispatch_parsed_command("restart", [], raw_line="restart")
+            else:
+                self._append_log("Restart cancelled.")
+
+        self.push_screen(
+            ConfirmActionModal(
+                title="Confirm restart",
+                message=(
+                    "Restart the active or previous LocalColab session?\n"
+                    "If a session is currently active, its Colab runtime will be stopped first.\n"
+                    f"{summary}"
+                ),
+                confirm_label="Restart Session",
+                confirm_variant="warning",
+            ),
+            callback=_on_confirm,
+        )
+
+    def _prompt_confirm_cache_delete(self, build_id: str, raw_line: str) -> None:
+        def _on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self._dispatch_parsed_command("cache", ["delete", build_id], raw_line=raw_line)
+            else:
+                self._append_log("Cache delete cancelled.")
+
+        self.push_screen(
+            ConfirmActionModal(
+                title="Confirm cache delete",
+                message=f"Delete cached llama.cpp build `{build_id}` from local disk?",
+                confirm_label="Delete Build",
+                confirm_variant="error",
+            ),
+            callback=_on_confirm,
+        )
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id != "command-input":
@@ -806,17 +1154,46 @@ class LocalColabTuiApp(App[int]):
             self.query_one("#output-log", RichLog).clear()
             return
 
-        if self._running_command is not None:
+        if cmd == "stop":
+            self._prompt_confirm_stop(args=args)
+            return
+
+        if cmd == "restart":
+            self._prompt_confirm_restart(args=args)
+            return
+
+        if cmd == "cache" and args and args[0].lower() == "delete":
+            if len(args) != 2 or args[1].startswith("-"):
+                self._append_log("Usage: cache delete <build_id>")
+                return
+            self._prompt_confirm_cache_delete(args[1], stripped)
+            return
+
+        self._dispatch_parsed_command(cmd, args, raw_line=stripped)
+
+    def _dispatch_parsed_command(self, cmd: str, args: list[str], *, raw_line: str) -> None:
+        mutating = _is_mutating_command(cmd, args)
+        with self._state_lock:
+            active_mutating = next((t for t in self._active_tasks.values() if t.mutating), None)
+        if mutating and active_mutating is not None:
             self._append_log(
-                f"Another command (`{self._running_command}`) is still running. "
-                "Press Ctrl+C to interrupt it first."
+                f"A mutating command (`{active_mutating.cmd}`) is already running. "
+                "Press Ctrl+C to cancel it first."
+            )
+            return
+
+        known = _MUTATING_COMMANDS | {"status", "logs", "chat", "cache", "doctor"}
+        if cmd not in known:
+            self._append_log(
+                f"Unknown command '{sanitize_control_chars(cmd)}'. "
+                "Check the Available commands panel or press F1."
             )
             return
 
         safe_echo = (
             f"{cmd} [REDACTED]"
-            if _line_looks_sensitive(stripped)
-            else self._sanitize_text(stripped)
+            if _line_looks_sensitive(raw_line)
+            else self._sanitize_text(raw_line)
         )
         self._append_log(f"> {safe_echo}")
 
@@ -824,22 +1201,7 @@ class LocalColabTuiApp(App[int]):
             self._run_login(args)
             return
 
-        if cmd == "logout":
-            self._run_logout(args)
-            return
-
-        if cmd == "chat":
-            self._start_worker(cmd, lambda _run_id: self._exec_chat(args))
-            return
-
-        if cmd in _CLI_SUBCOMMANDS:
-            self._start_worker(cmd, lambda run_id: self._exec_cli_subcommand(run_id, cmd, args))
-            return
-
-        self._append_log(
-            f"Unknown command '{sanitize_control_chars(tokens[0])}'. "
-            "Check the Available commands panel or press F1."
-        )
+        self._launch_command_worker(cmd, args, mutating=mutating)
 
     def _run_login(self, args: list[str]) -> None:
         if args:
@@ -887,17 +1249,172 @@ class LocalColabTuiApp(App[int]):
         finally:
             self.refresh_status()
 
-    def _run_logout(self, args: list[str]) -> None:
-        if args:
-            if args in (["--help"], ["-h"]):
-                self._append_log(
-                    "Usage: logout\n"
-                    "Sign out local OAuth2 credentials (`colab logout`). "
-                    "Refused while a Colab session is active."
-                )
-                return
-            self._report_command_error(
-                LocalColabError(
+    def _launch_command_worker(self, cmd: str, args: list[str], *, mutating: bool) -> None:
+        cancel_event = threading.Event()
+        with self._state_lock:
+            self._next_task_id += 1
+            task_id = self._next_task_id
+            task = _ActiveTask(
+                task_id=task_id,
+                cmd=cmd,
+                mutating=mutating,
+                cancel_event=cancel_event,
+                started_at=time.monotonic(),
+            )
+            self._active_tasks[task_id] = task
+
+        sink = self._make_sink(task_id)
+
+        def _worker_fn() -> None:
+            try:
+                if self._cli_runner is not None and cmd in {
+                    "status",
+                    "run",
+                    "logs",
+                    "restart",
+                    "stop",
+                    "cache",
+                    "doctor",
+                    "update",
+                }:
+                    argv = [*self._global_argv(), cmd, *args]
+                    exit_code = self._cli_runner(argv)
+                    if cmd == "run" and cancel_event.is_set():
+                        self._cleanup_cancelled_run(sink)
+                    elif cmd == "run" and exit_code != 0:
+                        self._hint_active_session_after_failed_run(sink)
+                    return
+
+                self._execute_explicit_sink_command(cmd, args, sink=sink, cancel_event=cancel_event)
+            except KeyboardInterrupt:
+                sink.write_line("Interrupted.")
+                if cmd == "run":
+                    self._cleanup_cancelled_run(sink)
+            except Exception as exc:
+                if cmd == "run" and cancel_event.is_set():
+                    self._cleanup_cancelled_run(sink)
+                else:
+                    sink.write_line(self._format_error_text(exc))
+            finally:
+                with self._state_lock:
+                    self._active_tasks.pop(task_id, None)
+                try:
+                    self.call_from_thread(self._refresh_run_status)
+                    self.call_from_thread(self.refresh_status)
+                except RuntimeError:
+                    pass
+
+        worker = self.run_worker(
+            _worker_fn,
+            name=f"tui-{cmd}-{task_id}",
+            group="mutating" if mutating else f"readonly-{task_id}",
+            thread=True,
+            exit_on_error=False,
+        )
+        with self._state_lock:
+            if task_id in self._active_tasks:
+                self._active_tasks[task_id].worker = worker
+        self._refresh_run_status()
+
+    def _hint_active_session_after_failed_run(self, sink: TuiOutputSink) -> None:
+        try:
+            active = self._get_runtime().store.get_active()
+        except Exception:
+            active = None
+        if active is not None:
+            sink.write_line(
+                f"Hint: Session '{active.session_id}' ({active.colab_session_name}, "
+                f"status={active.status.value}) is still active. "
+                "Run 'status' to inspect or 'stop' to release it."
+            )
+
+    def _cleanup_cancelled_run(self, sink: TuiOutputSink) -> None:
+        from localcolab.cli import _render_stop_report
+
+        runtime = self._get_runtime()
+        try:
+            active = runtime.store.get_active()
+        except Exception as exc:
+            sink.write_line(
+                f"Warning: Run cancelled, and session state inspection failed: {exc}. "
+                "Run `status` and `stop` to verify Colab cleanup."
+            )
+            return
+        if active is None:
+            sink.write_line("Run cancelled; no active Colab session remains.")
+            return
+        sink.write_line(
+            f"Run cancelled while session '{active.session_id}' ({active.colab_session_name}) "
+            "was active; releasing Colab runtime..."
+        )
+        try:
+            stop_result = runtime.lifecycle.stop_session()
+            _render_stop_report(stop_result, emit=sink.write_line)
+        except Exception as exc:
+            sink.write_line(
+                f"Warning: Automatic cleanup of cancelled session '{active.session_id}' failed: "
+                f"{exc}. Run `status` and `stop` to release the Colab runtime."
+            )
+
+    def _prompt_borderline_modal(self, warning: str) -> bool:
+        """Ask the user via a modal from a worker thread whether to accept borderline VRAM fit."""
+        done = threading.Event()
+        decision: dict[str, bool] = {"accepted": False}
+
+        def _show() -> None:
+            def _on_done(res: bool | None) -> None:
+                decision["accepted"] = bool(res)
+                done.set()
+
+            self.push_screen(
+                ConfirmActionModal(
+                    title="Borderline VRAM fit",
+                    message=f"{warning}\n\nContinue with borderline VRAM fit?",
+                    confirm_label="Continue",
+                    confirm_variant="warning",
+                ),
+                callback=_on_done,
+            )
+
+        try:
+            self.call_from_thread(_show)
+        except RuntimeError:
+            return False
+        done.wait()
+        return decision["accepted"]
+
+    def _execute_explicit_sink_command(
+        self,
+        cmd: str,
+        args: list[str],
+        *,
+        sink: TuiOutputSink,
+        cancel_event: threading.Event,
+    ) -> None:
+        from localcolab.cli import (
+            _default_wait_for_shutdown,
+            _render_cache_entry,
+            _render_phase3_summary,
+            _render_phase4_summary,
+            _render_restart_diff,
+            _render_session_summary,
+            _render_stop_report,
+            _supports_kwarg,
+        )
+        from localcolab.monitoring import IdleMonitor
+
+        runtime = self._get_runtime()
+
+        if cmd == "logout":
+            if args:
+                if args in (["--help"], ["-h"]):
+                    sink.write_line(
+                        "Usage: logout\n"
+                        "Sign out local OAuth2 credentials (`colab logout`). "
+                        "Refused while a Colab session is active."
+                    )
+                    return
+                raise LocalColabError(
                     category=ErrorCategory.INVALID_INPUT,
                     summary=f"Unexpected argument(s) for `logout`: {' '.join(args)}",
                     suggested_fix=(
@@ -905,11 +1422,6 @@ class LocalColabTuiApp(App[int]):
                     ),
                     exit_code=2,
                 )
-            )
-            return
-
-        try:
-            runtime = self._get_runtime()
             active = runtime.store.get_active()
             if active is not None:
                 raise LocalColabError(
@@ -929,7 +1441,6 @@ class LocalColabTuiApp(App[int]):
                     ),
                     runtime_may_be_active=True,
                 )
-
             logout_fn = getattr(runtime.adapter, "logout", None)
             if not callable(logout_fn):
                 raise LocalColabError(
@@ -937,115 +1448,416 @@ class LocalColabTuiApp(App[int]):
                     summary="Configured adapter does not support logout.",
                     suggested_fix="Run `colab logout` directly in a terminal.",
                 )
-            message = str(logout_fn())
-            self._append_log(message)
-        except Exception as exc:
-            self._report_command_error(exc)
-        finally:
-            self.refresh_status()
+            sink.write_line(str(logout_fn()))
+            return
 
-    def _exec_chat(self, args: list[str]) -> str | None:
-        runtime = self._get_runtime()
-        return execute_chat_command(runtime, args, http_open=self._http_open)
-
-    def _exec_cli_subcommand(self, run_id: int, cmd: str, args: list[str]) -> str | None:
-        argv = [*self._global_argv(), cmd, *args]
-        if self._cli_runner is not None:
-            exit_code = self._cli_runner(argv)
-        else:
-            stream = _TuiLineStream(lambda line: self._append_log_threadsafe(run_id, line))
-            exit_code = _default_cli_invoker(
-                argv,
-                runtime=self._runtime,
-                auth_mode=self._auth_mode,
-                colab_config=self._colab_config,
-                verbose=self._verbose,
-                stdout=stream,
-                stderr=stream,
+        if cmd == "status":
+            record, colab_info = runtime.lifecycle.get_status()
+            telemetry = (
+                runtime.store.load_telemetry() if hasattr(runtime.store, "load_telemetry") else None
             )
+            snapshot = build_status_snapshot(
+                record,
+                colab_info,
+                telemetry,
+                last_record=runtime.store.get_last(),
+            )
+            rendered = format_status_snapshot(snapshot, extra_secrets=runtime.registry.values())
+            sink.write_line(rendered)
+            return
+
+        if cmd == "doctor":
+            checks = run_doctor(
+                config=runtime.config,
+                adapter=runtime.adapter,
+                store=runtime.store,
+                cache_store=runtime.cache_store,
+            )
+            report, exit_code = format_doctor_report(
+                checks, extra_secrets=runtime.registry.values()
+            )
+            sink.write_line(report)
+            if exit_code != 0:
+                sink.write_line(f"Doctor exited with status {exit_code}.")
+            return
+
+        if cmd == "update":
+            stream = sink.as_text_stream()
+            code = run_update(out=stream)
             stream.flush()
-        if cmd == "run" and exit_code != 0:
+            if code == 0:
+                sink.write_line(
+                    "Update complete. Exit the TUI (`exit` or Ctrl+Q) and relaunch "
+                    "`localcolab` to use the new version."
+                )
+            else:
+                sink.write_line(f"Update exited with status {code}.")
+            return
+
+        if cmd == "chat":
+            reply = execute_chat_command(runtime, args, http_open=self._http_open)
+            sink.write_line(reply)
+            return
+
+        if cmd == "stop":
+            result = runtime.lifecycle.stop_session()
+            _render_stop_report(result, emit=sink.write_line)
+            return
+
+        if cmd == "logs":
+            lines, follow, normalized_source = _parse_logs_args(args)
+            source_filter = None if normalized_source == "all" else normalized_source
+            log_lines = read_combined_redacted_logs(
+                runtime.config.log_file,
+                runtime.config.remote_log_file,
+                lines=lines,
+                source_filter=source_filter,
+                extra_secrets=runtime.registry.values(),
+            )
+            if log_lines:
+                for line in log_lines:
+                    sink.write_line(line)
+            elif not follow:
+                sink.write_line("No logs recorded yet.")
+            if follow and not cancel_event.is_set():
+                follow_redacted_logs(
+                    runtime.config.log_file,
+                    runtime.config.remote_log_file,
+                    emit=sink.write_line,
+                    source_filter=source_filter,
+                    extra_secrets=runtime.registry.values(),
+                    stop_event=cancel_event,
+                    max_polls=runtime.follow_max_polls,
+                )
+            return
+
+        if cmd == "cache":
+            self._exec_cache_command(args, sink=sink, render_entry=_render_cache_entry)
+            return
+
+        if cmd == "run":
+            (
+                model_url,
+                gpu,
+                port,
+                hf_token_env,
+                build_transfer,
+                skip_model_check,
+                yes,
+            ) = _parse_run_args(args)
+            resolved_port = runtime.config.default_port if port is None else port
+            if hf_token_env:
+                token_val = os.environ.get(hf_token_env)
+                if token_val:
+                    runtime.registry.register(token_val)
+
+            def _confirm_borderline(warning: str) -> bool:
+                if yes or skip_model_check:
+                    return True
+                if cancel_event.is_set():
+                    return False
+                return self._prompt_borderline_modal(warning)
+
+            stream = sink.as_text_stream()
+            progress = StageProgressReporter(
+                stream=stream,
+                is_tty=False,
+                verbose=self._verbose,
+            )
+            phase4_session = None
             try:
-                active = self._get_runtime().store.get_active()
-            except Exception:
-                active = None
-            if active is not None:
-                return "Hint: Run 'status' to inspect the active session or 'stop' to release it."
-        return None
+                if runtime.serve_orchestrator is not None and runtime.gateway_enabled:
+                    orchestrator = runtime.serve_orchestrator
+                    kwargs: dict[str, Any] = {
+                        "gpu": gpu,
+                        "port": resolved_port,
+                        "hf_token_env": hf_token_env,
+                        "auth_mode": runtime.config.auth_mode,
+                    }
+                    if _supports_kwarg(orchestrator.run_phase4, "transfer_mode"):
+                        kwargs["transfer_mode"] = build_transfer
+                    if _supports_kwarg(orchestrator.run_phase4, "progress"):
+                        kwargs["progress"] = progress
+                    if _supports_kwarg(orchestrator.run_phase4, "skip_model_check"):
+                        kwargs["skip_model_check"] = skip_model_check
+                    if _supports_kwarg(orchestrator.run_phase4, "confirm_borderline"):
+                        kwargs["confirm_borderline"] = _confirm_borderline
 
-    def _start_worker(self, cmd: str, fn: Callable[[int], str | None]) -> None:
-        with self._run_lock:
-            self._active_run_id += 1
-            run_id = self._active_run_id
-            self._running_command = cmd
-            self._running_started_at = time.monotonic()
-            self._running_stage = ""
-            self._cancel_event.clear()
-        self._refresh_run_status()
-
-        def _worker() -> None:
-            output_msg: str | None = None
-            caught_exc: Exception | None = None
-            interrupted = False
-            try:
-                output_msg = fn(run_id)
-            except KeyboardInterrupt:
-                interrupted = True
-            except Exception as exc:
-                caught_exc = exc
-
-            def _finish() -> None:
-                if run_id != self._active_run_id:
+                    phase4_session = orchestrator.run_phase4(model_url, **kwargs)
+                    if cancel_event.is_set():
+                        return
+                    _render_phase4_summary(phase4_session, emit=sink.write_line)
+                    sink.write_line(
+                        "Gateway running in TUI worker. Press Ctrl+C to stop and release Colab, "
+                        "or run read-only commands."
+                    )
+                    try:
+                        self.call_from_thread(self.refresh_status)
+                    except RuntimeError:
+                        pass
+                    idle_monitor = IdleMonitor(
+                        warn_after_seconds=runtime.config.idle_warning_after_seconds,
+                        repeat_interval_seconds=runtime.config.idle_warning_repeat_seconds,
+                    )
+                    if runtime.wait_for_shutdown is not None:
+                        runtime.wait_for_shutdown(phase4_session, cancel_event)
+                    else:
+                        _default_wait_for_shutdown(
+                            phase4_session,
+                            cancel_event,
+                            idle_monitor=idle_monitor,
+                            store=runtime.store,
+                            logger=runtime.logger,
+                            on_warning=lambda ev: sink.write_line(f"Warning: {ev.message}"),
+                            on_disconnect=sink.write_line,
+                        )
                     return
-                finished_cmd = self._running_command
-                self._running_command = None
-                self._running_stage = ""
-                self._refresh_run_status()
-                if interrupted:
-                    self._append_log("Interrupted.")
-                    if finished_cmd == "run":
-                        self._warn_if_run_left_active_session()
-                elif caught_exc is not None:
-                    self._report_command_error(caught_exc)
-                elif output_msg:
-                    self._append_log(output_msg)
-                self.refresh_status()
 
+                if runtime.serve_orchestrator is not None:
+                    p3_kwargs: dict[str, Any] = {
+                        "gpu": gpu,
+                        "port": resolved_port,
+                        "hf_token_env": hf_token_env,
+                        "auth_mode": runtime.config.auth_mode,
+                    }
+                    if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "transfer_mode"):
+                        p3_kwargs["transfer_mode"] = build_transfer
+                    if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "progress"):
+                        p3_kwargs["progress"] = progress
+                    if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "skip_model_check"):
+                        p3_kwargs["skip_model_check"] = skip_model_check
+                    if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "confirm_borderline"):
+                        p3_kwargs["confirm_borderline"] = _confirm_borderline
+                    p3_outcome = runtime.serve_orchestrator.run_phase3(model_url, **p3_kwargs)
+                    if cancel_event.is_set():
+                        return
+                    _render_phase3_summary(p3_outcome, emit=sink.write_line)
+                    return
+
+                p1_outcome = runtime.lifecycle.start_session(
+                    model_url,
+                    gpu=gpu,
+                    port=resolved_port,
+                    hf_token_env=hf_token_env,
+                    auth_mode=runtime.config.auth_mode,
+                )
+                if cancel_event.is_set():
+                    return
+                _render_session_summary(
+                    p1_outcome,
+                    heading="LocalColab session provisioned (Phase 1):",
+                    emit=sink.write_line,
+                )
+            finally:
+                progress.close()
+                stream.flush()
+                if phase4_session is not None:
+                    phase4_session.close()
+                if cancel_event.is_set():
+                    self._cleanup_cancelled_run(sink)
+            return
+
+        if cmd == "restart":
+            stream = sink.as_text_stream()
+            progress = StageProgressReporter(
+                stream=stream,
+                is_tty=False,
+                verbose=self._verbose,
+            )
+            phase4_session = None
             try:
-                self.call_from_thread(_finish)
-            except RuntimeError:
-                pass
+                if runtime.serve_orchestrator is not None and runtime.gateway_enabled:
+                    orchestrator = runtime.serve_orchestrator
+                    if _supports_kwarg(orchestrator.restart_phase4, "progress"):
+                        phase4_session, diff = orchestrator.restart_phase4(progress=progress)
+                    else:
+                        phase4_session, diff = orchestrator.restart_phase4()
+                    if cancel_event.is_set():
+                        return
+                    _render_phase4_summary(phase4_session, emit=sink.write_line)
+                    if diff is not None:
+                        _render_restart_diff(diff, emit=sink.write_line)
+                    try:
+                        self.call_from_thread(self.refresh_status)
+                    except RuntimeError:
+                        pass
+                    idle_monitor = IdleMonitor(
+                        warn_after_seconds=runtime.config.idle_warning_after_seconds,
+                        repeat_interval_seconds=runtime.config.idle_warning_repeat_seconds,
+                    )
+                    if runtime.wait_for_shutdown is not None:
+                        runtime.wait_for_shutdown(phase4_session, cancel_event)
+                    else:
+                        _default_wait_for_shutdown(
+                            phase4_session,
+                            cancel_event,
+                            idle_monitor=idle_monitor,
+                            store=runtime.store,
+                            logger=runtime.logger,
+                            on_warning=lambda ev: sink.write_line(f"Warning: {ev.message}"),
+                            on_disconnect=sink.write_line,
+                        )
+                    return
 
-        thread = threading.Thread(
-            target=_worker,
-            name=f"localcolab-tui-{cmd}",
-            daemon=True,
+                outcome = runtime.lifecycle.restart_session()
+                if cancel_event.is_set():
+                    return
+                _render_session_summary(
+                    outcome,
+                    heading="LocalColab session restarted:",
+                    emit=sink.write_line,
+                )
+                if outcome.gpu_changed:
+                    actual = outcome.record.actual_gpu or outcome.colab_info.hardware or ""
+                    sink.write_line(
+                        f"Notice: Allocated GPU changed on restart "
+                        f"(now {sanitize_control_chars(actual)})."
+                    )
+            finally:
+                progress.close()
+                stream.flush()
+                if phase4_session is not None:
+                    phase4_session.close()
+                if cancel_event.is_set():
+                    self._cleanup_cancelled_run(sink)
+            return
+
+    def _exec_cache_command(
+        self,
+        args: list[str],
+        *,
+        sink: TuiOutputSink,
+        render_entry: Callable[..., None],
+    ) -> None:
+        runtime = self._get_runtime()
+        if not args or args[0] in {"-h", "--help"}:
+            sink.write_line(
+                "Usage: cache <list [--verbose] | verify [BUILD_ID] | delete <BUILD_ID> | "
+                "upload-drive [BUILD_ID] [--skip|--yes]>"
+            )
+            return
+
+        sub = args[0].lower()
+        sub_args = args[1:]
+
+        if sub == "list":
+            verbose_flag = any(tok in {"--verbose", "-v"} for tok in sub_args)
+            builds = runtime.cache_store.list_builds()
+            if not builds:
+                sink.write_line("No cached llama.cpp builds found.")
+                return
+            show_full = verbose_flag or self._verbose or runtime.verbose
+            for idx, entry in enumerate(builds):
+                if idx > 0:
+                    sink.write_line("")
+                render_entry(entry, verbose=show_full, emit=sink.write_line)
+            return
+
+        if sub == "verify":
+            target_id = sub_args[0] if sub_args else None
+            results = (
+                [runtime.cache_store.verify_build(target_id)]
+                if target_id is not None
+                else runtime.cache_store.verify_all()
+            )
+            if not results:
+                sink.write_line("No cached llama.cpp builds to verify.")
+                return
+            for res in results:
+                safe_id = sanitize_control_chars(res.build_id)
+                if res.valid:
+                    sink.write_line(f"PASS  {safe_id}")
+                else:
+                    sink.write_line(f"FAIL  {safe_id}")
+                    for reason in res.reasons or ["Verification failed."]:
+                        sink.write_line(f"  - {sanitize_control_chars(reason)}")
+            return
+
+        if sub == "delete":
+            if len(sub_args) != 1:
+                raise InvalidInputError(
+                    summary="Usage: cache delete <build_id>",
+                    suggested_fix="Run `cache list` to inspect build IDs.",
+                )
+            build_id = sub_args[0]
+            deleted = runtime.cache_store.delete_build(build_id)
+            if not deleted:
+                raise InvalidStateError(
+                    summary=f"Cached build '{build_id}' was not found.",
+                    suggested_fix="Run `cache list` to inspect available builds.",
+                )
+            sink.write_line(f"Deleted cached llama.cpp build `{sanitize_control_chars(build_id)}`.")
+            return
+
+        if sub == "upload-drive":
+            if "--skip" in sub_args:
+                sink.write_line(
+                    "Skipped Google Drive upload. Google Drive is strictly optional; "
+                    "LocalColab continues normally with the local build cache."
+                )
+                return
+            if "--yes" not in sub_args and "-y" not in sub_args:
+                raise InvalidInputError(
+                    summary="Pass `--yes` to confirm Drive access or `--skip` to skip.",
+                    suggested_fix="Run `cache upload-drive --skip` or `cache upload-drive --yes`.",
+                )
+            builds = runtime.cache_store.list_builds()
+            if not builds:
+                raise InvalidStateError(
+                    summary="No cached llama.cpp builds found to upload.",
+                    suggested_fix="Run `cache list` or pass `--skip`.",
+                )
+            target_id = next(
+                (tok for tok in sub_args if not tok.startswith("-")),
+                max(builds, key=lambda entry: entry.created_at).build_id,
+            )
+            verification = runtime.cache_store.verify_build(target_id)
+            if not verification.valid:
+                raise CacheCorruptError(
+                    summary=(
+                        f"Cached build '{target_id}' failed verification and cannot be uploaded."
+                    ),
+                    cause="; ".join(verification.reasons or ["Verification failed."]),
+                )
+            active = runtime.store.get_active()
+            raise DriveUploadError(
+                summary=(
+                    "Cannot upload cached build to Google Drive without an active Colab session."
+                    if active is None
+                    else (
+                        f"Standalone Google Drive upload for build '{target_id}' "
+                        "requires an active Agent tunnel."
+                    )
+                ),
+                suggested_fix="Pass `--skip` (Google Drive is strictly optional).",
+                runtime_may_be_active=active is not None,
+            )
+
+        raise InvalidInputError(
+            summary=f"Unknown `cache` subcommand `{sub}`.",
+            suggested_fix="Choose one of: list, verify, delete, upload-drive.",
         )
-        thread.start()
 
     def action_interrupt_command(self) -> None:
-        """Interrupt any running command without quitting the TUI or stopping Colab."""
-        with self._run_lock:
-            cmd = self._running_command
-            if cmd is None:
-                inp = self.query_one("#command-input", Input)
-                if inp.value:
-                    inp.value = ""
-                else:
-                    self._append_log(
-                        "No command running. Use `exit`, `quit`, or Ctrl+Q to leave the TUI."
-                    )
-                return
-            self._active_run_id += 1
-            self._cancel_event.set()
-            self._running_command = None
-            self._running_stage = ""
+        """Cooperatively cancel active worker(s) without quitting the TUI."""
+        with self._state_lock:
+            tasks = list(self._active_tasks.values())
+        if not tasks:
+            inp = self.query_one("#command-input", Input)
+            if inp.value:
+                inp.value = ""
+            else:
+                self._append_log(
+                    "No command running. Use `exit`, `quit`, or Ctrl+Q to leave the TUI."
+                )
+            return
 
-        self._refresh_run_status()
-        self._append_log("Interrupted.")
-        if cmd == "run":
-            self._warn_if_run_left_active_session()
-        self.refresh_status()
+        for task in tasks:
+            task.cancel_event.set()
+            if task.worker is not None:
+                task.worker.cancel()
+        names = ", ".join(task.cmd for task in tasks)
+        self._append_log(f"Cancelling {names}...")
 
     def action_quit_tui(self) -> None:
         """Exit the TUI explicitly (never stops an active Colab session)."""
@@ -1088,11 +1900,32 @@ def launch_tui(
     stderr: TextIO | None = None,
     terminal_size: tuple[int, int] | None = None,
     confirm_plain: Callable[[], bool] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> int:
-    """Launch the full Textual TUI, falling back cleanly if the terminal is too small."""
+    """Launch the full Textual TUI, falling back cleanly for `TERM=dumb` or small terminals."""
     out_stream = stdout if stdout is not None else sys.stdout
     err_stream = stderr if stderr is not None else sys.stderr
     in_stream = stdin if stdin is not None else sys.stdin
+
+    if is_dumb_terminal(env):
+        out_stream.write(
+            "TERM=dumb does not support the full-screen TUI. "
+            "Falling back to the plain shell (`localcolab shell --plain`).\n"
+        )
+        out_stream.flush()
+        use_plain = True if confirm_plain is None else confirm_plain()
+        if use_plain:
+            return InteractiveShell(
+                auth_mode=auth_mode,
+                colab_config=colab_config,
+                verbose=verbose,
+                runtime=runtime,
+                runtime_factory=runtime_factory,
+                stdin=in_stream,
+                stdout=out_stream,
+                stderr=err_stream,
+            ).run()
+        return 0
 
     cols, rows = terminal_size if terminal_size is not None else _get_terminal_size()
     if cols < MIN_TUI_WIDTH or rows < MIN_TUI_HEIGHT:
@@ -1129,6 +1962,7 @@ def launch_tui(
         verbose=verbose,
         runtime=runtime,
         runtime_factory=runtime_factory,
+        no_color=is_no_color_env(env),
     )
     result = tui_app.run()
     if tui_app.fallback_to_plain:
@@ -1151,9 +1985,14 @@ __all__ = [
     "MIN_TUI_WIDTH",
     "TUI_COMMANDS",
     "CommandListItem",
+    "ConfirmActionModal",
     "ConfirmStopModal",
     "HelpModal",
     "LocalColabTuiApp",
     "TuiCommandSpec",
+    "TuiOutputSink",
+    "is_dumb_terminal",
+    "is_no_color_env",
     "launch_tui",
+    "sanitize_tui_text",
 ]
