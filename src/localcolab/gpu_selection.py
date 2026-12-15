@@ -58,6 +58,13 @@ COLAB_GPU_CATALOG: tuple[GpuSpec, ...] = (
 )
 
 _CATALOG_BY_TIER: dict[str, GpuSpec] = {spec.tier: spec for spec in COLAB_GPU_CATALOG}
+GPU_DISPLAY_VRAM_GB: dict[str, int] = {
+    "T4": 16,
+    "L4": 24,
+    "A100": 40,
+    "H100": 80,
+    "G4": 96,
+}
 
 
 def _validate_catalog_matches_adapter() -> None:
@@ -96,7 +103,19 @@ def select_gpu_plan(
     """Select the smallest suitable GPU and ordered fallbacks before runtime provisioning."""
     if override_gpu is not None:
         spec = get_gpu_spec(override_gpu)
-        selection = select_serving_config(descriptor, spec.vram_mib)
+        try:
+            selection = select_serving_config(descriptor, spec.vram_mib)
+        except NoSuitableQuantError as exc:
+            display_gb = GPU_DISPLAY_VRAM_GB.get(spec.tier, round(spec.vram_mib / 1024))
+            raise NoSuitableQuantError(
+                summary=(
+                    f"Model '{descriptor.repo_id}' does not fit on {spec.tier} "
+                    f"({display_gb} GB / {spec.vram_mib} MiB VRAM): {exc.summary}"
+                ),
+                cause=exc.cause,
+                suggested_fix=exc.suggested_fix,
+                runtime_may_be_active=False,
+            ) from exc
         reason = (
             f"User override '{spec.tier}' ({spec.vram_mib} MiB VRAM) fits "
             f"{selection.variant.quant_name} at context={selection.context_length}, "
@@ -170,6 +189,30 @@ def select_gpu_plan(
         reasons=reasons,
         estimated_min_vram_mib=estimated_min_vram_mib,
     )
+
+
+def assess_vram_fit(
+    descriptor: HfModelDescriptor,
+    gpu_plan: GpuSelectionPlan,
+) -> str | None:
+    """Return a borderline VRAM warning if selected config leaves tight headroom, else None."""
+    if not descriptor.variants:
+        return None
+    spec = get_gpu_spec(gpu_plan.preferred_gpu)
+    selection = select_serving_config(descriptor, spec.vram_mib)
+    total_ratio = selection.estimated_total_vram_mib / max(1, spec.vram_mib)
+    weights_ratio = selection.estimated_weights_mib / max(1, spec.vram_mib)
+    if total_ratio >= 0.90 or weights_ratio >= 0.80:
+        display_gb = GPU_DISPLAY_VRAM_GB.get(spec.tier, round(spec.vram_mib / 1024))
+        weights_gib = selection.variant.total_size_bytes / (1024**3)
+        return (
+            f"Borderline VRAM fit for '{descriptor.repo_id}' ({selection.variant.quant_name}: "
+            f"{weights_gib:.2f} GiB / {selection.estimated_weights_mib} MiB) on {spec.tier} "
+            f"({display_gb} GB / {spec.vram_mib} MiB VRAM; estimated total "
+            f"{selection.estimated_total_vram_mib} MiB at context={selection.context_length}). "
+            "Consider a smaller quantization or larger GPU."
+        )
+    return None
 
 
 def verify_allocated_runtime_resources(

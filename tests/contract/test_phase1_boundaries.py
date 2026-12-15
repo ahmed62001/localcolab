@@ -63,12 +63,12 @@ def _call_name(node: ast.Call) -> str:
 
 
 def test_only_colab_cli_invokes_subprocesses_or_constructs_colab_commands() -> None:
-    """Only `colab_cli.py` builds `colab` argv; `ssh_forward.py` may also spawn `ssh`."""
+    """Only `colab_cli.py` builds `colab` argv; `ssh_forward.py`/`updater.py` may spawn procs."""
     for path in _iter_src_files():
         if path.name == "colab_cli.py":
             continue
 
-        allow_subprocess = path.name == "ssh_forward.py"
+        allow_subprocess = path.name in {"ssh_forward.py", "updater.py"}
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

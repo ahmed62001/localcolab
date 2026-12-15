@@ -6,6 +6,7 @@ import inspect
 import logging
 import os
 import signal
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -50,6 +51,7 @@ from localcolab.monitoring import (
     build_status_snapshot,
     format_status_snapshot,
 )
+from localcolab.progress import StageProgressReporter
 from localcolab.protocol import (
     BuildCacheStoreProtocol,
     BuildTransferMode,
@@ -661,6 +663,25 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit(code=0)
 
 
+def _is_interactive_tty() -> bool:
+    """Return True when both stdin and stdout are attached to an interactive TTY."""
+    in_tty = bool(getattr(sys.stdin, "isatty", lambda: False)())
+    out_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
+    return in_tty and out_tty
+
+
+def _launch_shell(opts: _CliOptions) -> int:
+    from localcolab.shell import InteractiveShell
+
+    shell = InteractiveShell(
+        auth_mode=opts.auth_mode,
+        colab_config=opts.colab_config,
+        verbose=opts.verbose,
+        runtime=opts.runtime,
+    )
+    return shell.run()
+
+
 @app.callback(invoke_without_command=True)
 def root_callback(
     ctx: typer.Context,
@@ -698,14 +719,26 @@ def root_callback(
 ) -> None:
     """LocalColab root CLI callback."""
     _ = version
-    ctx.obj = _CliOptions(
+    existing_runtime = ctx.obj.runtime if isinstance(ctx.obj, _CliOptions) else None
+    opts = _CliOptions(
         auth_mode=auth,
         colab_config=colab_config,
         verbose=verbose,
+        runtime=existing_runtime,
     )
+    ctx.obj = opts
     if ctx.invoked_subcommand is None:
+        if _is_interactive_tty():
+            raise typer.Exit(code=_launch_shell(opts))
         typer.echo(ctx.get_help())
         raise typer.Exit(code=0)
+
+
+@app.command("shell")
+def shell_command(ctx: typer.Context) -> None:
+    """Start the interactive LocalColab command shell."""
+    opts = _get_options(ctx)
+    raise typer.Exit(code=_launch_shell(opts))
 
 
 def _run_gateway_lifecycle(
@@ -867,6 +900,24 @@ def run_command(
             ),
         ),
     ] = BuildTransferMode.AUTO,
+    skip_model_check: Annotated[
+        bool,
+        typer.Option(
+            "--skip-model-check",
+            help=(
+                "Bypass Hugging Face model type and VRAM preflight validation "
+                "(useful when local HF metadata lookup is unavailable)."
+            ),
+        ),
+    ] = False,
+    yes: Annotated[
+        bool,
+        typer.Option(
+            "--yes",
+            "-y",
+            help="Automatically confirm borderline VRAM fit warnings without prompting.",
+        ),
+    ] = False,
 ) -> None:
     """Provision a Colab GPU runtime and prepare a LocalColab session."""
     opts = _get_options(ctx)
@@ -890,20 +941,39 @@ def run_command(
     except Exception as exc:
         _handle_error(exc, runtime=runtime, verbose=opts.verbose)
 
+    def _confirm_borderline(warning: str) -> bool:
+        if yes or skip_model_check:
+            return True
+        if _is_interactive_tty():
+            typer.echo(f"\nWarning: {sanitize_control_chars(warning)}", err=True)
+            return bool(typer.confirm("Continue with borderline VRAM fit?", default=False))
+        typer.echo(f"Warning: {sanitize_control_chars(warning)}", err=True)
+        return False
+
     if runtime.serve_orchestrator is not None and runtime.gateway_enabled:
         orchestrator = runtime.serve_orchestrator
         auth_mode = runtime.config.auth_mode
 
         def _start_phase4() -> tuple[ActiveGatewaySession, RestartDiff | None]:
-            kwargs: dict[str, Any] = {
-                "gpu": gpu,
-                "port": resolved_port,
-                "hf_token_env": hf_token_env,
-                "auth_mode": auth_mode,
-            }
-            if _supports_kwarg(orchestrator.run_phase4, "transfer_mode"):
-                kwargs["transfer_mode"] = build_transfer
-            return orchestrator.run_phase4(model_url, **kwargs), None
+            progress = StageProgressReporter(verbose=opts.verbose)
+            try:
+                kwargs: dict[str, Any] = {
+                    "gpu": gpu,
+                    "port": resolved_port,
+                    "hf_token_env": hf_token_env,
+                    "auth_mode": auth_mode,
+                }
+                if _supports_kwarg(orchestrator.run_phase4, "transfer_mode"):
+                    kwargs["transfer_mode"] = build_transfer
+                if _supports_kwarg(orchestrator.run_phase4, "progress"):
+                    kwargs["progress"] = progress
+                if _supports_kwarg(orchestrator.run_phase4, "skip_model_check"):
+                    kwargs["skip_model_check"] = skip_model_check
+                if _supports_kwarg(orchestrator.run_phase4, "confirm_borderline"):
+                    kwargs["confirm_borderline"] = _confirm_borderline
+                return orchestrator.run_phase4(model_url, **kwargs), None
+            finally:
+                progress.close()
 
         _run_gateway_lifecycle(
             runtime,
@@ -914,15 +984,25 @@ def run_command(
 
     try:
         if runtime.serve_orchestrator is not None:
-            p3_kwargs: dict[str, Any] = {
-                "gpu": gpu,
-                "port": resolved_port,
-                "hf_token_env": hf_token_env,
-                "auth_mode": runtime.config.auth_mode,
-            }
-            if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "transfer_mode"):
-                p3_kwargs["transfer_mode"] = build_transfer
-            phase3_outcome = runtime.serve_orchestrator.run_phase3(model_url, **p3_kwargs)
+            progress = StageProgressReporter(verbose=opts.verbose)
+            try:
+                p3_kwargs: dict[str, Any] = {
+                    "gpu": gpu,
+                    "port": resolved_port,
+                    "hf_token_env": hf_token_env,
+                    "auth_mode": runtime.config.auth_mode,
+                }
+                if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "transfer_mode"):
+                    p3_kwargs["transfer_mode"] = build_transfer
+                if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "progress"):
+                    p3_kwargs["progress"] = progress
+                if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "skip_model_check"):
+                    p3_kwargs["skip_model_check"] = skip_model_check
+                if _supports_kwarg(runtime.serve_orchestrator.run_phase3, "confirm_borderline"):
+                    p3_kwargs["confirm_borderline"] = _confirm_borderline
+                phase3_outcome = runtime.serve_orchestrator.run_phase3(model_url, **p3_kwargs)
+            finally:
+                progress.close()
         else:
             phase1_outcome = runtime.lifecycle.start_session(
                 model_url,
@@ -1063,10 +1143,20 @@ def restart_command(ctx: typer.Context) -> None:
 
     if runtime.serve_orchestrator is not None and runtime.gateway_enabled:
         orchestrator = runtime.serve_orchestrator
+
+        def _restart_phase4() -> tuple[ActiveGatewaySession, RestartDiff | None]:
+            progress = StageProgressReporter(verbose=opts.verbose)
+            try:
+                if _supports_kwarg(orchestrator.restart_phase4, "progress"):
+                    return orchestrator.restart_phase4(progress=progress)
+                return orchestrator.restart_phase4()
+            finally:
+                progress.close()
+
         _run_gateway_lifecycle(
             runtime,
             verbose=opts.verbose,
-            start_session=orchestrator.restart_phase4,
+            start_session=_restart_phase4,
         )
         return
 
@@ -1340,6 +1430,47 @@ def cache_upload_drive_command(
         )
     except Exception as exc:
         _handle_error(exc, runtime=runtime, verbose=opts.verbose)
+
+
+@app.command("doctor")
+def doctor_command(ctx: typer.Context) -> None:
+    """Check LocalColab installation, colab CLI, OpenSSH keys, state, and cache."""
+    from localcolab.doctor import format_doctor_report, run_doctor
+
+    opts = _get_options(ctx)
+    runtime: CliRuntime | None = None
+    try:
+        runtime = _get_runtime(ctx)
+        checks = run_doctor(
+            config=runtime.config,
+            adapter=runtime.adapter,
+            store=runtime.store,
+            cache_store=runtime.cache_store,
+        )
+        report, exit_code = format_doctor_report(
+            checks,
+            extra_secrets=runtime.registry.values(),
+        )
+    except Exception as exc:
+        _handle_error(exc, runtime=runtime, verbose=opts.verbose)
+
+    typer.echo(sanitize_terminal_text(report))
+    if exit_code != 0:
+        raise typer.Exit(code=exit_code)
+
+
+@app.command("update")
+def update_command(ctx: typer.Context) -> None:
+    """Update LocalColab (uv tool / pipx) or print manual instructions."""
+    from localcolab.updater import run_update
+
+    opts = _get_options(ctx)
+    try:
+        code = run_update(out=sys.stdout)
+    except Exception as exc:
+        _handle_error(exc, runtime=opts.runtime, verbose=opts.verbose)
+    if code != 0:
+        raise typer.Exit(code=code)
 
 
 def main() -> None:

@@ -954,11 +954,105 @@ def _fetch_tree_entries(
     return [item for item in payload if isinstance(item, dict)]
 
 
+_NON_LLM_PIPELINE_TAGS: frozenset[str] = frozenset(
+    {
+        "text-to-image",
+        "image-to-image",
+        "unconditional-image-generation",
+        "text-to-video",
+        "image-to-video",
+        "video-to-video",
+        "text-to-3d",
+        "image-to-3d",
+        "text-to-audio",
+        "text-to-speech",
+        "automatic-speech-recognition",
+        "audio-to-audio",
+        "audio-classification",
+        "image-classification",
+        "object-detection",
+        "image-segmentation",
+        "depth-estimation",
+        "mask-generation",
+        "video-classification",
+        "reinforcement-learning",
+        "robotics",
+    }
+)
+_NON_LLM_LIBRARIES: frozenset[str] = frozenset({"diffusers", "timm"})
+_NON_LLM_TAGS: frozenset[str] = frozenset(
+    {
+        "diffusers",
+        "stable-diffusion",
+        "stable-diffusion-xl",
+        "sdxl",
+        "flux",
+        "text-to-image",
+        "image-generation",
+        "text-to-video",
+        "image-to-video",
+        "comfyui",
+        "lora",
+        "controlnet",
+    }
+)
+
+
+def _detect_non_llm_reason(
+    *,
+    pipeline_tag: str | None,
+    library_name: str | None,
+    tags: list[str],
+    config_class_name: str | None = None,
+) -> str | None:
+    if pipeline_tag:
+        norm_tag = pipeline_tag.strip().lower()
+        if norm_tag in _NON_LLM_PIPELINE_TAGS:
+            return f"pipeline_tag '{pipeline_tag}'"
+    if library_name:
+        norm_lib = library_name.strip().lower()
+        if norm_lib in _NON_LLM_LIBRARIES:
+            return f"library '{library_name}'"
+    for tag in tags:
+        norm = tag.strip().lower()
+        if norm in _NON_LLM_TAGS:
+            return f"tag '{tag}'"
+    if config_class_name:
+        lower_cls = config_class_name.lower()
+        if any(marker in lower_cls for marker in ("diffusion", "fluxpipeline", "stablediffusion")):
+            return f"model class '{config_class_name}'"
+    return None
+
+
+def validate_llm_model_descriptor(descriptor: HfModelDescriptor) -> None:
+    """Reject image-generation and other non-LLM repositories before Colab provisioning."""
+    detected = _detect_non_llm_reason(
+        pipeline_tag=descriptor.pipeline_tag,
+        library_name=descriptor.library_name,
+        tags=descriptor.tags,
+        config_class_name=descriptor.config_class_name,
+    )
+    if detected is not None:
+        raise InvalidInputError(
+            summary=(
+                f"Model '{descriptor.repo_id}' appears to be a non-LLM repository "
+                f"(detected {detected}); LocalColab serves GGUF language models only."
+            ),
+            cause=f"Detected non-LLM metadata ({detected}).",
+            suggested_fix=(
+                "Provide a Hugging Face GGUF text/vision-language LLM repository, "
+                "or pass `--skip-model-check` to override preflight validation."
+            ),
+            exit_code=2,
+        )
+
+
 def inspect_hf_model(
     raw_input: str,
     *,
     hf_token: str | None = None,
     http_client: HfHttpClient | None = None,
+    check_llm: bool = False,
 ) -> HfModelDescriptor:
     """Inspect a Hugging Face repository/URL and discover GGUF quant variants and metadata."""
     parsed = parse_hf_input(raw_input)
@@ -986,6 +1080,34 @@ def inspect_hf_model(
     is_gated = bool(meta_payload.get("gated", False))
     requires_token = is_private or is_gated
     commit_sha = meta_payload.get("sha") if isinstance(meta_payload.get("sha"), str) else None
+    raw_pipeline = meta_payload.get("pipeline_tag")
+    pipeline_tag = (
+        raw_pipeline.strip() if isinstance(raw_pipeline, str) and raw_pipeline.strip() else None
+    )
+    raw_lib = meta_payload.get("library_name")
+    library_name = raw_lib.strip() if isinstance(raw_lib, str) and raw_lib.strip() else None
+    raw_tags = meta_payload.get("tags")
+    tags = [str(t) for t in raw_tags if isinstance(t, str)] if isinstance(raw_tags, list) else []
+
+    if check_llm:
+        early_reason = _detect_non_llm_reason(
+            pipeline_tag=pipeline_tag,
+            library_name=library_name,
+            tags=tags,
+        )
+        if early_reason is not None:
+            raise InvalidInputError(
+                summary=(
+                    f"Model '{parsed.repo_id}' appears to be a non-LLM repository "
+                    f"(detected {early_reason}); LocalColab serves GGUF language models only."
+                ),
+                cause=f"Detected non-LLM metadata ({early_reason}).",
+                suggested_fix=(
+                    "Provide a Hugging Face GGUF text/vision-language LLM repository, "
+                    "or pass `--skip-model-check` to override preflight validation."
+                ),
+                exit_code=2,
+            )
 
     tree_entries = _fetch_tree_entries(
         client,
@@ -1169,7 +1291,13 @@ def inspect_hf_model(
         scoped_mmproj_result,
     )
 
-    return HfModelDescriptor(
+    config_class_name = (
+        str(config_json.get("_class_name"))
+        if isinstance(config_json, dict) and isinstance(config_json.get("_class_name"), str)
+        else None
+    )
+
+    descriptor = HfModelDescriptor(
         parsed_input=parsed,
         repo_id=parsed.repo_id,
         revision=parsed.revision,
@@ -1182,7 +1310,14 @@ def inspect_hf_model(
         mmproj_files=scoped_mmproj_result,
         architecture=architecture,
         selected_variant_hint=selected_variant_hint,
+        pipeline_tag=pipeline_tag,
+        library_name=library_name,
+        tags=tags,
+        config_class_name=config_class_name,
     )
+    if check_llm:
+        validate_llm_model_descriptor(descriptor)
+    return descriptor
 
 
 def build_download_manifest(

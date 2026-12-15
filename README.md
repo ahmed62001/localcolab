@@ -107,15 +107,24 @@ localcolab --help
 
 ### Global Options
 
-Global options are passed before the subcommand:
+Global options are passed before the subcommand (or before entering the interactive shell):
 
 ```bash
-localcolab [--version] [--verbose | --debug] [--auth oauth2|adc] [--colab-config PATH] <command>
+localcolab [--version] [--verbose | --debug] [--auth oauth2|adc] [--colab-config PATH] [command]
 ```
+
+### Interactive Shell (`localcolab` / `localcolab shell`)
+
+Running `localcolab` with no subcommand in an interactive terminal (or running `localcolab shell` explicitly) opens a simple REPL shell (`localcolab> `) with in-memory-only command history:
+
+- Shows the LocalColab version and current session status (warning if a stale/`provisioned` session may still hold a Colab runtime, with `status`/`stop` remedy).
+- Supports `help`, `status`, `run <model> [opts]`, `logs [--follow]`, `chat [message]`, `restart`, `stop`, `cache ...`, `doctor`, `update`, `clear`, and `exit`/`quit`.
+- `Ctrl+C` at the prompt re-prompts; `Ctrl+C` during `logs --follow` returns to the prompt; exiting the shell never stops an active Colab session.
+- Non-TTY invocations with no subcommand print help and exit `0`.
 
 ### `localcolab run <model-url>`
 
-Provision a Colab GPU runtime, prepare `llama.cpp`, download the GGUF model inside Colab, start `llama-server`, open the local loopback API gateway, and run 6 readiness checks:
+Provision a Colab GPU runtime, prepare `llama.cpp`, download the GGUF model inside Colab, start `llama-server`, open the local loopback API gateway, and run 6 readiness checks while displaying live staged progress (TTY spinner/progress bar and elapsed time, or plain stage lines when non-TTY):
 
 ```bash
 localcolab run bartowski/Llama-3.2-3B-Instruct-GGUF
@@ -123,12 +132,16 @@ localcolab run https://huggingface.co/owner/repo --gpu L4 --port 8080
 localcolab run owner/gated-repo --hf-token-env HF_TOKEN --build-transfer auto
 ```
 
+Before provisioning any Colab runtime, `localcolab run` validates Hugging Face metadata to reject image-generation or other non-LLM repositories and checks whether the quantization fits the target GPU VRAM.
+
 Supported flags:
 
 - `--gpu <TIER>`: Explicit GPU override (`T4`, `L4`, `G4`, `A100`, `H100`). When omitted, LocalColab automatically selects the smallest suitable GPU with fallback.
 - `--port <PORT>`: Preferred local loopback port on `127.0.0.1` (default: `8080`).
 - `--hf-token-env <ENV>`: Name of an environment variable holding a Hugging Face token for gated/private models (never persisted or logged).
 - `--build-transfer <auto|github-release|ssh-upload>`: Controls `llama.cpp` build acquisition (`auto` by default).
+- `--skip-model-check`: Bypass Hugging Face model type and VRAM preflight validation (useful when local metadata lookup is offline or blocked).
+- `--yes` / `-y`: Confirm borderline VRAM fit warnings without prompting.
 
 **Idle warnings without auto-stop:** If a session sits idle past the configured threshold (`LOCALCOLAB_IDLE_WARNING_SECONDS`, default `900s`), LocalColab emits periodic idle warnings reminding you that the Colab runtime may still consume compute units until you run `localcolab stop` (or `Ctrl+C`). LocalColab never automatically stops an idle session in v1.
 
@@ -171,6 +184,14 @@ localcolab cache upload-drive [BUILD_ID] [--skip | --yes]
 ```
 
 Google Drive is strictly optional and never required for normal operation. Note that standalone `localcolab cache upload-drive` is not wired to an active Colab Agent tunnel and raises `DriveUploadError` (it requires an active Agent-connected session, or pass `--skip`).
+
+### `localcolab doctor`
+
+Verify your local setup without provisioning any Colab runtime or printing secrets: checks LocalColab version/location, `colab` discovery and `>= 0.8.1`, OpenSSH `ssh` and `ed25519`/`ecdsa` keys (failing on RSA-only setups), secure `0o700` state directory permissions, stale/`provisioned` sessions, and cached builds.
+
+### `localcolab update`
+
+Explicitly update LocalColab from GitHub when installed via `uv tool` or `pipx`, or print exact manual update commands (including PEP 668 externally-managed Python guidance on Debian/Kali) for virtualenv, system, or unknown installations without modifying anything automatically.
 
 ## Known Limitations
 

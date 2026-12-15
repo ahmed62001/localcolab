@@ -415,6 +415,10 @@ class HfModelDescriptor(BaseModel):
     mmproj_files: list[MmprojFileEntry] = Field(default_factory=list)
     architecture: ModelArchitectureMetadata = Field(default_factory=ModelArchitectureMetadata)
     selected_variant_hint: str | None = None
+    pipeline_tag: str | None = None
+    library_name: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    config_class_name: str | None = None
 
 
 class GpuSpec(BaseModel):

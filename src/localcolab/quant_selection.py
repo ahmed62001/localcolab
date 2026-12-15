@@ -432,6 +432,8 @@ def _raise_no_suitable_quant_error(
     smallest = min(candidate_variants, key=lambda v: v.total_size_bytes)
     min_ctx = min(MIN_FALLBACK_CONTEXT, model_max_context)
     weights_mib = estimate_weights_mib(smallest)
+    weights_gib = smallest.total_size_bytes / (1024**3)
+    vram_gib = available_vram_mib / 1024.0
     overhead_mib = estimate_overhead_mib(available_vram_mib)
     kv_mib, _ = estimate_kv_cache_mib(
         smallest,
@@ -444,25 +446,28 @@ def _raise_no_suitable_quant_error(
     min_required_mib = weights_mib + kv_mib + overhead_mib
     usable_mib = max(0, available_vram_mib - overhead_mib)
     limiting_factor = (
-        f"Smallest variant '{smallest.quant_name}' weights alone ({weights_mib} MiB) exceed "
-        f"usable VRAM ({usable_mib} MiB out of {available_vram_mib} MiB total after "
-        f"{overhead_mib} MiB runtime/safety overhead)."
+        f"Smallest variant '{smallest.quant_name}' ({weights_gib:.2f} GiB / {weights_mib} MiB) "
+        f"weights alone exceed usable VRAM ({usable_mib} MiB out of {available_vram_mib} MiB "
+        f"[{vram_gib:.1f} GiB] total after {overhead_mib} MiB runtime/safety overhead)."
         if weights_mib > usable_mib
         else (
-            f"Smallest variant '{smallest.quant_name}' requires at least {min_required_mib} MiB "
+            f"Smallest variant '{smallest.quant_name}' ({weights_gib:.2f} GiB / {weights_mib} MiB) "
+            f"requires at least {min_required_mib} MiB "
             f"(weights={weights_mib} MiB + min_kv@{min_ctx}/p1/q4_0={kv_mib} MiB + "
-            f"overhead={overhead_mib} MiB), exceeding {available_vram_mib} MiB available VRAM."
+            f"overhead={overhead_mib} MiB), exceeding {available_vram_mib} MiB "
+            f"({vram_gib:.1f} GiB) available VRAM."
         )
     )
     raise NoSuitableQuantError(
         summary=(
-            f"No GGUF quantization for '{descriptor.repo_id}' fits in "
-            f"{available_vram_mib} MiB VRAM."
+            f"Model '{descriptor.repo_id}' ({smallest.quant_name}: {weights_gib:.2f} GiB / "
+            f"{weights_mib} MiB) does not fit in {available_vram_mib} MiB "
+            f"({vram_gib:.1f} GiB) VRAM."
         ),
         cause=limiting_factor,
         suggested_fix=(
-            "Provision a larger GPU (`--gpu L4`, `--gpu A100`, `--gpu H100`, or `--gpu G4`), "
-            "pick a smaller model, or use a smaller quantization."
+            "Choose a smaller quantization, a smaller model, or provision a larger GPU "
+            "(`--gpu L4`, `--gpu A100`, `--gpu H100`, or `--gpu G4`)."
         ),
         runtime_may_be_active=runtime_may_be_active,
     )

@@ -10,7 +10,8 @@ import socket
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,19 +22,29 @@ from pydantic import BaseModel, ConfigDict, Field
 from localcolab.agent_bundle import COLD_KERNEL_EXEC_TIMEOUT_SECONDS, AgentDeployer
 from localcolab.build_orchestrator import BuildCacheOrchestrator, BuildPreparationResult
 from localcolab.errors import (
+    ErrorCategory,
     InvalidInputError,
     InvalidStateError,
     LocalColabError,
     ModelDownloadError,
+    NoSuitableQuantError,
     SshForwardError,
 )
 from localcolab.gateway import LocalApiGateway
-from localcolab.gpu_selection import select_gpu_plan, verify_allocated_runtime_resources
+from localcolab.gpu_selection import (
+    COLAB_GPU_CATALOG,
+    assess_vram_fit,
+    get_gpu_spec,
+    select_gpu_plan,
+    verify_allocated_runtime_resources,
+)
 from localcolab.huggingface import (
     HfHttpClient,
     build_download_manifest,
     inspect_hf_model,
+    parse_hf_input,
     resolve_hf_token,
+    validate_llm_model_descriptor,
 )
 from localcolab.lifecycle import SessionLifecycle
 from localcolab.logging import SecretRegistry, append_remote_logs
@@ -47,6 +58,7 @@ from localcolab.models import (
     SessionStoreProtocol,
 )
 from localcolab.monitoring import IdleMonitor, build_live_telemetry
+from localcolab.progress import RunStage, StageProgressReporter
 from localcolab.protocol import (
     DEFAULT_ADMISSION_RATE_PER_SEC,
     DEFAULT_MAX_QUEUE_SIZE,
@@ -74,7 +86,12 @@ from localcolab.protocol import (
 )
 from localcolab.quant_selection import select_serving_config
 from localcolab.readiness import assert_gateway_ready, verify_gateway_readiness
-from localcolab.ssh_forward import AgentHttpsClient, SshLoopbackForwarder, open_inference_tunnel
+from localcolab.ssh_forward import (
+    AgentHttpsClient,
+    SshLoopbackForwarder,
+    establish_loopback_tunnel,
+    open_inference_tunnel,
+)
 
 AgentSessionFactory = Callable[
     [SessionRecord, ColabSessionInfo],
@@ -330,33 +347,80 @@ def _open_live_agent_session(
             runtime_may_be_active=True,
         ) from exc
 
-    local_port = _allocate_loopback_port()
-    forwarder = SshLoopbackForwarder(
-        adapter,
-        record.colab_session_name,
-        local_port=local_port,
-        remote_port=remote_port,
-        server_alive_interval=None,
-        server_alive_count_max=None,
-    )
-    forwarder.start()
-    try:
-        _wait_for_loopback_tcp(local_port, timeout=15.0)
-        client = AgentHttpsClient(
-            port=local_port,
+    probed: dict[str, Any] = {}
+
+    def _probe_agent(bound_port: int) -> None:
+        candidate = AgentHttpsClient(
+            port=bound_port,
             control_secret=control_secret,
             server_cert_pem=cert_pem,
         )
-        client.health()
-    except Exception:
-        forwarder.stop()
-        raise
+        candidate.health()
+        probed["client"] = candidate
+
+    forwarder = establish_loopback_tunnel(
+        adapter,
+        record.colab_session_name,
+        remote_port=remote_port,
+        local_host="127.0.0.1",
+        server_alive_interval=None,
+        server_alive_count_max=None,
+        total_budget=45.0,
+        attempt_timeout=15.0,
+        probe=_probe_agent,
+        forwarder_cls=SshLoopbackForwarder,
+        port_allocator=lambda _host: _allocate_loopback_port(),
+        wait_ready_fallback=lambda port, timeout: _wait_for_loopback_tcp(port, timeout=timeout),
+        extra_secrets=registry.values(),
+    )
 
     return AgentSessionHandle(
         deployer=_DeployedAgentBridge(manifest),
-        client=client,
+        client=probed["client"],
         close=forwarder.stop,
     )
+
+
+def _stage_ctx(
+    progress: StageProgressReporter | None,
+    stage: RunStage,
+    detail: str | None = None,
+) -> Any:
+    if progress is None:
+        return nullcontext()
+    return progress.stage(stage, detail=detail)
+
+
+@contextmanager
+def _provisioning_stage(
+    progress: StageProgressReporter | None,
+    detail: str | None = None,
+) -> Iterator[Callable[[], None]]:
+    """Manage PROVISIONING_RUNTIME so it finishes when the post-provision hook starts."""
+    if progress is None:
+        yield lambda: None
+        return
+
+    finished = False
+    progress.start_stage(RunStage.PROVISIONING_RUNTIME, detail=detail)
+
+    def _mark_done() -> None:
+        nonlocal finished
+        if not finished:
+            finished = True
+            progress.finish_stage(RunStage.PROVISIONING_RUNTIME)
+
+    try:
+        yield _mark_done
+    except BaseException as exc:
+        if not finished:
+            progress.fail_stage(
+                RunStage.PROVISIONING_RUNTIME,
+                detail=str(exc) or exc.__class__.__name__,
+            )
+        raise
+    else:
+        _mark_done()
 
 
 def _validate_port(port: int) -> None:
@@ -453,76 +517,110 @@ class ServeOrchestrator:
         on_build_progress: Callable[[BuildJobStatus, list[str]], None] | None,
         on_download_progress: Callable[[ModelDownloadStatus], None] | None,
         verify_tool_calling: bool,
+        progress: StageProgressReporter | None = None,
     ) -> dict[str, Any]:
         """Run in-Colab Agent build, quant selection, download, and `llama-server` startup."""
-        if self._agent_session_factory is not None:
-            handle = self._agent_session_factory(record, colab_info)
-        else:
-            handle = _open_live_agent_session(self._adapter, record, self._registry)
+        with _stage_ctx(progress, RunStage.DEPLOYING_AGENT):
+            if self._agent_session_factory is not None:
+                handle = self._agent_session_factory(record, colab_info)
+            else:
+                handle = _open_live_agent_session(self._adapter, record, self._registry)
+
+        def _build_cb(status: BuildJobStatus, lines: list[str]) -> None:
+            if progress is not None:
+                detail = status.state.value if hasattr(status.state, "value") else str(status.state)
+                progress.update(detail=detail)
+            if on_build_progress is not None:
+                on_build_progress(status, lines)
+
+        def _download_cb(status: ModelDownloadStatus) -> None:
+            if progress is not None:
+                progress.update(
+                    detail=status.current_file or None,
+                    completed_bytes=status.downloaded_bytes,
+                    total_bytes=status.total_bytes if status.total_bytes > 0 else None,
+                )
+            if on_download_progress is not None:
+                on_download_progress(status)
 
         notes: list[str] = []
         try:
-            prep_kwargs: dict[str, Any] = {
-                "adapter": self._adapter,
-                "deployer": handle.deployer,
-                "agent_client": handle.client,
-                "staging_dir": self._staging_dir,
-                "allow_rebuild": True,
-                "on_build_progress": on_build_progress,
-            }
-            try:
-                prep_sig = inspect.signature(self._build_orchestrator.prepare_llama_build)
-                if "transfer_mode" in prep_sig.parameters:
-                    prep_kwargs["transfer_mode"] = transfer_mode
-            except (TypeError, ValueError):
-                pass
-            build_result = self._build_orchestrator.prepare_llama_build(
-                record.colab_session_name,
-                **prep_kwargs,
-            )
-            runtime_info = build_result.runtime_info
-
-            selection = select_serving_config(
-                descriptor,
-                runtime_info.vram_total_mib,
-                runtime_info=runtime_info,
-            )
-            manifest: ModelDownloadManifest = build_download_manifest(
-                descriptor,
-                selection.variant,
-                download_id=download_id,
-            )
-            verify_allocated_runtime_resources(runtime_info, manifest.total_size_bytes)
-
-            dl_status: ModelDownloadStatus = handle.client.download_model(
-                manifest,
-                hf_token=hf_token,
-                on_progress=on_download_progress,
-            )
-            if not dl_status.primary_model_path:
-                raise ModelDownloadError(
-                    summary="Model download completed without a primary model path.",
-                    runtime_may_be_active=True,
+            with _stage_ctx(progress, RunStage.DOWNLOADING_BUILD):
+                prep_kwargs: dict[str, Any] = {
+                    "adapter": self._adapter,
+                    "deployer": handle.deployer,
+                    "agent_client": handle.client,
+                    "staging_dir": self._staging_dir,
+                    "allow_rebuild": True,
+                    "on_build_progress": (
+                        _build_cb
+                        if (on_build_progress is not None or progress is not None)
+                        else None
+                    ),
+                }
+                try:
+                    prep_sig = inspect.signature(self._build_orchestrator.prepare_llama_build)
+                    if "transfer_mode" in prep_sig.parameters:
+                        prep_kwargs["transfer_mode"] = transfer_mode
+                except (TypeError, ValueError):
+                    pass
+                build_result = self._build_orchestrator.prepare_llama_build(
+                    record.colab_session_name,
+                    **prep_kwargs,
                 )
+                runtime_info = build_result.runtime_info
 
-            srv_status: LlamaServerStatus = handle.client.start_server(
-                build_id=build_result.entry.build_id,
-                model_path=dl_status.primary_model_path,
-                mmproj_path=dl_status.mmproj_path,
-                alias=descriptor.repo_id,
-                context_length=selection.context_length,
-                total_ctx_size=selection.total_ctx_size,
-                parallel_slots=selection.parallel_slots,
-                gpu_layers=selection.gpu_layers,
-                cache_type_k=selection.cache_type_k,
-                cache_type_v=selection.cache_type_v,
-                flash_attn=selection.flash_attn,
-                batch_size=selection.batch_size,
-                ubatch_size=selection.ubatch_size,
-                enable_jinja=selection.enable_jinja,
-                chat_template=selection.chat_template,
-                verify_tool_calling=verify_tool_calling,
-            )
+                selection = select_serving_config(
+                    descriptor,
+                    runtime_info.vram_total_mib,
+                    runtime_info=runtime_info,
+                )
+                manifest: ModelDownloadManifest = build_download_manifest(
+                    descriptor,
+                    selection.variant,
+                    download_id=download_id,
+                )
+                verify_allocated_runtime_resources(runtime_info, manifest.total_size_bytes)
+
+            with _stage_ctx(
+                progress,
+                RunStage.DOWNLOADING_MODEL,
+                detail=selection.variant.quant_name,
+            ):
+                dl_status: ModelDownloadStatus = handle.client.download_model(
+                    manifest,
+                    hf_token=hf_token,
+                    on_progress=(
+                        _download_cb
+                        if (on_download_progress is not None or progress is not None)
+                        else None
+                    ),
+                )
+                if not dl_status.primary_model_path:
+                    raise ModelDownloadError(
+                        summary="Model download completed without a primary model path.",
+                        runtime_may_be_active=True,
+                    )
+
+            with _stage_ctx(progress, RunStage.STARTING_SERVER):
+                srv_status: LlamaServerStatus = handle.client.start_server(
+                    build_id=build_result.entry.build_id,
+                    model_path=dl_status.primary_model_path,
+                    mmproj_path=dl_status.mmproj_path,
+                    alias=descriptor.repo_id,
+                    context_length=selection.context_length,
+                    total_ctx_size=selection.total_ctx_size,
+                    parallel_slots=selection.parallel_slots,
+                    gpu_layers=selection.gpu_layers,
+                    cache_type_k=selection.cache_type_k,
+                    cache_type_v=selection.cache_type_v,
+                    flash_attn=selection.flash_attn,
+                    batch_size=selection.batch_size,
+                    ubatch_size=selection.ubatch_size,
+                    enable_jinja=selection.enable_jinja,
+                    chat_template=selection.chat_template,
+                    verify_tool_calling=verify_tool_calling,
+                )
 
             self._persist_remote_logs(handle.client, srv_status)
 
@@ -574,6 +672,99 @@ class ServeOrchestrator:
         finally:
             handle.close()
 
+    def _prepare_model_and_gpu_plan(
+        self,
+        model_input: str,
+        *,
+        gpu: str | None,
+        hf_token: str | None,
+        skip_model_check: bool,
+        confirm_borderline: Callable[[str], bool] | None,
+    ) -> tuple[HfModelDescriptor, GpuSelectionPlan]:
+        """Inspect model metadata, reject non-LLM/no-fit models, and plan Colab GPU."""
+        inspect_kwargs: dict[str, Any] = {
+            "hf_token": hf_token,
+            "http_client": self._hf_client,
+        }
+        try:
+            sig = inspect.signature(inspect_hf_model)
+            if "check_llm" in sig.parameters:
+                inspect_kwargs["check_llm"] = not skip_model_check
+        except (TypeError, ValueError):
+            pass
+
+        def _fallback_plan() -> GpuSelectionPlan:
+            if gpu is not None:
+                spec = get_gpu_spec(gpu)
+                return GpuSelectionPlan(
+                    override_requested=spec.tier,
+                    candidate_order=[spec.tier],
+                    preferred_gpu=spec.tier,
+                    reasons=["Skipped model precheck; using requested GPU."],
+                    estimated_min_vram_mib=0,
+                )
+            tiers = [spec.tier for spec in COLAB_GPU_CATALOG]
+            return GpuSelectionPlan(
+                override_requested=None,
+                candidate_order=tiers,
+                preferred_gpu=tiers[0],
+                reasons=["Skipped model precheck; using default Colab GPU order."],
+                estimated_min_vram_mib=0,
+            )
+
+        try:
+            descriptor = inspect_hf_model(model_input, **inspect_kwargs)
+        except LocalColabError as exc:
+            if skip_model_check and exc.category in {
+                ErrorCategory.NETWORK_ERROR,
+                ErrorCategory.GATED_MODEL_ACCESS,
+            }:
+                self._logger.warning(
+                    "Hugging Face metadata fetch failed (%s); continuing with --skip-model-check.",
+                    exc.summary,
+                )
+                parsed = parse_hf_input(model_input)
+                fallback_desc = HfModelDescriptor(
+                    parsed_input=parsed,
+                    repo_id=parsed.repo_id,
+                    revision=parsed.revision,
+                )
+                return fallback_desc, _fallback_plan()
+            if (
+                not skip_model_check
+                and exc.category in {ErrorCategory.NETWORK_ERROR, ErrorCategory.GATED_MODEL_ACCESS}
+                and "--skip-model-check" not in exc.suggested_fix
+            ):
+                exc.suggested_fix = (
+                    f"{exc.suggested_fix} Or pass `--skip-model-check` to bypass "
+                    "preflight metadata validation."
+                )
+            raise
+
+        if not skip_model_check:
+            validate_llm_model_descriptor(descriptor)
+            gpu_plan = select_gpu_plan(descriptor, override_gpu=gpu)
+            borderline_warning = assess_vram_fit(descriptor, gpu_plan)
+            if borderline_warning is not None:
+                self._logger.warning("%s", borderline_warning)
+                if confirm_borderline is not None and not confirm_borderline(borderline_warning):
+                    raise NoSuitableQuantError(
+                        summary=borderline_warning,
+                        cause="Borderline VRAM fit was not confirmed.",
+                        suggested_fix=(
+                            "Pick a smaller quantization, request a larger GPU (`--gpu L4`, "
+                            "`--gpu A100`, `--gpu H100`, `--gpu G4`), or pass `--yes` to proceed."
+                        ),
+                        runtime_may_be_active=False,
+                    )
+            return descriptor, gpu_plan
+
+        try:
+            gpu_plan = select_gpu_plan(descriptor, override_gpu=gpu)
+        except NoSuitableQuantError:
+            gpu_plan = _fallback_plan()
+        return descriptor, gpu_plan
+
     def run_phase3(
         self,
         model_input: str,
@@ -586,6 +777,9 @@ class ServeOrchestrator:
         on_build_progress: Callable[[BuildJobStatus, list[str]], None] | None = None,
         on_download_progress: Callable[[ModelDownloadStatus], None] | None = None,
         verify_tool_calling: bool = True,
+        progress: StageProgressReporter | None = None,
+        skip_model_check: bool = False,
+        confirm_borderline: Callable[[str], bool] | None = None,
     ) -> Phase3ServeOutcome:
         """Analyze HF model, provision best GPU, download inside Colab, and start llama-server."""
         _validate_port(port)
@@ -593,63 +787,69 @@ class ServeOrchestrator:
         if hf_token:
             self._registry.register(hf_token)
 
-        descriptor = inspect_hf_model(
-            model_input,
-            hf_token=hf_token,
-            http_client=self._hf_client,
-        )
-        gpu_plan = select_gpu_plan(descriptor, override_gpu=gpu)
+        with _stage_ctx(progress, RunStage.RESOLVING_MODEL, detail=model_input):
+            descriptor, gpu_plan = self._prepare_model_and_gpu_plan(
+                model_input,
+                gpu=gpu,
+                hf_token=hf_token,
+                skip_model_check=skip_model_check,
+                confirm_borderline=confirm_borderline,
+            )
 
         download_id = f"dl-{uuid.uuid4().hex[:12]}"
         notes: list[str] = []
         captured: dict[str, Any] = {}
 
-        def _post_provision_hook(record: SessionRecord, colab_info: ColabSessionInfo) -> None:
-            step_data = self._run_phase3_agent_steps(
-                record,
-                colab_info,
-                descriptor=descriptor,
-                download_id=download_id,
-                hf_token=hf_token,
-                transfer_mode=transfer_mode,
-                on_build_progress=on_build_progress,
-                on_download_progress=on_download_progress,
-                verify_tool_calling=verify_tool_calling,
-            )
-            selection = step_data["selection"]
-            build_result: BuildPreparationResult = step_data["build_result"]
-            transfer_path = self._extract_transfer_path(build_result)
-            updated_record = record.model_copy(
-                update={
-                    "repo_id": descriptor.repo_id,
-                    "revision": descriptor.revision,
-                    "selected_quant": selection.variant.quant_name,
-                    "selected_context": step_data["eff_ctx"],
-                    "parallel_slots": step_data["eff_parallel"],
-                    "kv_cache_type": step_data["eff_kv"],
-                    "tool_calling_supported": step_data["tool_supported"],
-                    "build_id": build_result.entry.build_id,
-                    "build_transfer_path": transfer_path.value,
-                    "build_transfer_mode": transfer_mode.value,
-                    "vram_total_mib": build_result.runtime_info.vram_total_mib,
-                }
-            )
-            self._store.update_active(updated_record)
-            notes.extend(step_data["notes"])
-            captured["build_result"] = build_result
-            captured["selection"] = selection
-            captured["download_status"] = step_data["download_status"]
-            captured["server_status"] = step_data["server_status"]
+        with _provisioning_stage(progress, detail=gpu_plan.preferred_gpu) as mark_provisioned:
 
-        provision = self._lifecycle.start_session(
-            model_input,
-            gpu=gpu_plan.preferred_gpu if gpu is not None else None,
-            gpu_candidates=None if gpu is not None else gpu_plan.candidate_order,
-            port=port,
-            hf_token_env=hf_token_env,
-            auth_mode=auth_mode,
-            post_provision_hook=_post_provision_hook,
-        )
+            def _post_provision_hook(record: SessionRecord, colab_info: ColabSessionInfo) -> None:
+                mark_provisioned()
+                step_data = self._run_phase3_agent_steps(
+                    record,
+                    colab_info,
+                    descriptor=descriptor,
+                    download_id=download_id,
+                    hf_token=hf_token,
+                    transfer_mode=transfer_mode,
+                    on_build_progress=on_build_progress,
+                    on_download_progress=on_download_progress,
+                    verify_tool_calling=verify_tool_calling,
+                    progress=progress,
+                )
+                selection = step_data["selection"]
+                build_result: BuildPreparationResult = step_data["build_result"]
+                transfer_path = self._extract_transfer_path(build_result)
+                updated_record = record.model_copy(
+                    update={
+                        "repo_id": descriptor.repo_id,
+                        "revision": descriptor.revision,
+                        "selected_quant": selection.variant.quant_name,
+                        "selected_context": step_data["eff_ctx"],
+                        "parallel_slots": step_data["eff_parallel"],
+                        "kv_cache_type": step_data["eff_kv"],
+                        "tool_calling_supported": step_data["tool_supported"],
+                        "build_id": build_result.entry.build_id,
+                        "build_transfer_path": transfer_path.value,
+                        "build_transfer_mode": transfer_mode.value,
+                        "vram_total_mib": build_result.runtime_info.vram_total_mib,
+                    }
+                )
+                self._store.update_active(updated_record)
+                notes.extend(step_data["notes"])
+                captured["build_result"] = build_result
+                captured["selection"] = selection
+                captured["download_status"] = step_data["download_status"]
+                captured["server_status"] = step_data["server_status"]
+
+            provision = self._lifecycle.start_session(
+                model_input,
+                gpu=gpu_plan.preferred_gpu if gpu is not None else None,
+                gpu_candidates=None if gpu is not None else gpu_plan.candidate_order,
+                port=port,
+                hf_token_env=hf_token_env,
+                auth_mode=auth_mode,
+                post_provision_hook=_post_provision_hook,
+            )
 
         refreshed_record = self._store.get_active() or provision.record
         final_provision = provision.model_copy(update={"record": refreshed_record})
@@ -681,6 +881,9 @@ class ServeOrchestrator:
         verify_tool_calling: bool = True,
         readiness_timeout: float = 30.0,
         request_timeout_seconds: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        progress: StageProgressReporter | None = None,
+        skip_model_check: bool = False,
+        confirm_borderline: Callable[[str], bool] | None = None,
     ) -> ActiveGatewaySession:
         """Provision, serve in Colab, open dedicated inference tunnel, and verify local gateway."""
         _validate_port(port)
@@ -698,144 +901,160 @@ class ServeOrchestrator:
         if hf_token:
             self._registry.register(hf_token)
 
-        descriptor = inspect_hf_model(
-            model_input,
-            hf_token=hf_token,
-            http_client=self._hf_client,
-        )
-        gpu_plan = select_gpu_plan(descriptor, override_gpu=gpu)
+        with _stage_ctx(progress, RunStage.RESOLVING_MODEL, detail=model_input):
+            descriptor, gpu_plan = self._prepare_model_and_gpu_plan(
+                model_input,
+                gpu=gpu,
+                hf_token=hf_token,
+                skip_model_check=skip_model_check,
+                confirm_borderline=confirm_borderline,
+            )
 
         download_id = f"dl-{uuid.uuid4().hex[:12]}"
         notes: list[str] = []
         captured: dict[str, Any] = {}
 
-        def _post_provision_hook(record: SessionRecord, colab_info: ColabSessionInfo) -> None:
-            step_data = self._run_phase3_agent_steps(
-                record,
-                colab_info,
-                descriptor=descriptor,
-                download_id=download_id,
-                hf_token=hf_token,
-                transfer_mode=transfer_mode,
-                on_build_progress=on_build_progress,
-                on_download_progress=on_download_progress,
-                verify_tool_calling=verify_tool_calling,
-            )
-            selection = step_data["selection"]
-            build_result: BuildPreparationResult = step_data["build_result"]
-            transfer_path = self._extract_transfer_path(build_result)
-            srv_status: LlamaServerStatus = step_data["server_status"]
-            eff_ctx: int = step_data["eff_ctx"]
-            eff_parallel: int = step_data["eff_parallel"]
-            eff_kv: str = step_data["eff_kv"]
-            notes.extend(step_data["notes"])
+        def _run_with_provision_stage() -> ProvisionOutcome:
+            with _provisioning_stage(progress, detail=gpu_plan.preferred_gpu) as mark_provisioned:
 
-            captured["build_result"] = build_result
-            captured["selection"] = selection
-            captured["download_status"] = step_data["download_status"]
-            captured["server_status"] = srv_status
-            captured["agent_metrics"] = step_data.get("agent_metrics")
-
-            remote_port = srv_status.port or 8081
-            tunnel: InferenceTunnelProtocol | None = None
-            gateway: LocalApiGateway | None = None
-            try:
-                if self._inference_tunnel_factory is not None:
-                    tunnel = self._inference_tunnel_factory(record, colab_info, remote_port)
-                else:
-                    tunnel = open_inference_tunnel(
-                        self._adapter,
-                        record.colab_session_name,
-                        remote_port=remote_port,
-                        local_host=local_host,
+                def _post_provision_hook(
+                    record: SessionRecord, colab_info: ColabSessionInfo
+                ) -> None:
+                    mark_provisioned()
+                    step_data = self._run_phase3_agent_steps(
+                        record,
+                        colab_info,
+                        descriptor=descriptor,
+                        download_id=download_id,
+                        hf_token=hf_token,
+                        transfer_mode=transfer_mode,
+                        on_build_progress=on_build_progress,
+                        on_download_progress=on_download_progress,
+                        verify_tool_calling=verify_tool_calling,
+                        progress=progress,
                     )
-                captured["tunnel"] = tunnel
+                    selection = step_data["selection"]
+                    build_result: BuildPreparationResult = step_data["build_result"]
+                    transfer_path = self._extract_transfer_path(build_result)
+                    srv_status: LlamaServerStatus = step_data["server_status"]
+                    eff_ctx: int = step_data["eff_ctx"]
+                    eff_parallel: int = step_data["eff_parallel"]
+                    eff_kv: str = step_data["eff_kv"]
+                    notes.extend(step_data["notes"])
 
-                api_key = generate_api_key()
-                self._registry.register(api_key)
+                    captured["build_result"] = build_result
+                    captured["selection"] = selection
+                    captured["download_status"] = step_data["download_status"]
+                    captured["server_status"] = srv_status
+                    captured["agent_metrics"] = step_data.get("agent_metrics")
 
-                gateway_cfg = GatewayConfig(
-                    host=local_host,
+                    remote_port = srv_status.port or 8081
+                    tunnel: InferenceTunnelProtocol | None = None
+                    gateway: LocalApiGateway | None = None
+                    try:
+                        with _stage_ctx(progress, RunStage.OPENING_TUNNELS):
+                            if self._inference_tunnel_factory is not None:
+                                tunnel = self._inference_tunnel_factory(
+                                    record, colab_info, remote_port
+                                )
+                            else:
+                                tunnel = open_inference_tunnel(
+                                    self._adapter,
+                                    record.colab_session_name,
+                                    remote_port=remote_port,
+                                    local_host=local_host,
+                                    extra_secrets=self._registry.values(),
+                                )
+                            captured["tunnel"] = tunnel
+
+                            api_key = generate_api_key()
+                            self._registry.register(api_key)
+
+                            gateway_cfg = GatewayConfig(
+                                host=local_host,
+                                port=port,
+                                allow_port_fallback=allow_port_fallback,
+                                upstream_host=tunnel.upstream_host,
+                                upstream_port=tunnel.upstream_port,
+                                parallel_limit=eff_parallel,
+                                max_queue_size=DEFAULT_MAX_QUEUE_SIZE,
+                                admission_rate_per_sec=DEFAULT_ADMISSION_RATE_PER_SEC,
+                                request_timeout_seconds=request_timeout_seconds,
+                            )
+                            gateway = LocalApiGateway(
+                                gateway_cfg,
+                                api_key=api_key,
+                                upstream_health_check=tunnel.is_running,
+                                logger=self._logger,
+                            )
+                            gateway.start()
+                            captured["gateway"] = gateway
+
+                        with _stage_ctx(progress, RunStage.READINESS_CHECKS):
+                            readiness = verify_gateway_readiness(
+                                gateway.base_url,
+                                api_key=api_key,
+                                model_id=descriptor.repo_id,
+                                timeout=readiness_timeout,
+                                logger=self._logger,
+                            )
+                            assert_gateway_ready(readiness)
+
+                        tunnel_pids = self._extract_tunnel_pids(tunnel)
+                        updated_record = record.model_copy(
+                            update={
+                                "status": SessionStatus.READY,
+                                "local_port": gateway.port,
+                                "repo_id": descriptor.repo_id,
+                                "revision": descriptor.revision,
+                                "selected_quant": selection.variant.quant_name,
+                                "selected_context": eff_ctx,
+                                "parallel_slots": eff_parallel,
+                                "kv_cache_type": eff_kv,
+                                "tool_calling_supported": readiness.tool_calling_supported,
+                                "build_id": build_result.entry.build_id,
+                                "build_transfer_path": transfer_path.value,
+                                "build_transfer_mode": transfer_mode.value,
+                                "vram_total_mib": build_result.runtime_info.vram_total_mib,
+                                "local_process_pid": os.getpid(),
+                                "tunnel_pids": tunnel_pids,
+                                "readiness_speed_tok_s": readiness.tokens_per_second,
+                                "readiness_latency_ms": readiness.chat_latency_ms,
+                            }
+                        )
+                        self._store.update_active(updated_record)
+
+                        captured["api_key"] = api_key
+                        captured["readiness"] = readiness
+                        captured["eff_parallel"] = eff_parallel
+                    except BaseException:
+                        if gateway is not None:
+                            try:
+                                gateway.stop()
+                            except Exception:
+                                pass
+                        if tunnel is not None:
+                            try:
+                                tunnel.stop()
+                            except Exception:
+                                pass
+                        captured.pop("gateway", None)
+                        captured.pop("tunnel", None)
+                        raise
+
+                return self._lifecycle.start_session(
+                    model_input,
+                    gpu=gpu_plan.preferred_gpu if gpu is not None else None,
+                    gpu_candidates=None if gpu is not None else gpu_plan.candidate_order,
                     port=port,
-                    allow_port_fallback=allow_port_fallback,
-                    upstream_host=tunnel.upstream_host,
-                    upstream_port=tunnel.upstream_port,
-                    parallel_limit=eff_parallel,
-                    max_queue_size=DEFAULT_MAX_QUEUE_SIZE,
-                    admission_rate_per_sec=DEFAULT_ADMISSION_RATE_PER_SEC,
-                    request_timeout_seconds=request_timeout_seconds,
+                    hf_token_env=hf_token_env,
+                    auth_mode=auth_mode,
+                    post_provision_hook=_post_provision_hook,
                 )
-                gateway = LocalApiGateway(
-                    gateway_cfg,
-                    api_key=api_key,
-                    upstream_health_check=tunnel.is_running,
-                    logger=self._logger,
-                )
-                gateway.start()
-                captured["gateway"] = gateway
-
-                readiness = verify_gateway_readiness(
-                    gateway.base_url,
-                    api_key=api_key,
-                    model_id=descriptor.repo_id,
-                    timeout=readiness_timeout,
-                    logger=self._logger,
-                )
-                assert_gateway_ready(readiness)
-
-                tunnel_pids = self._extract_tunnel_pids(tunnel)
-                updated_record = record.model_copy(
-                    update={
-                        "status": SessionStatus.READY,
-                        "local_port": gateway.port,
-                        "repo_id": descriptor.repo_id,
-                        "revision": descriptor.revision,
-                        "selected_quant": selection.variant.quant_name,
-                        "selected_context": eff_ctx,
-                        "parallel_slots": eff_parallel,
-                        "kv_cache_type": eff_kv,
-                        "tool_calling_supported": readiness.tool_calling_supported,
-                        "build_id": build_result.entry.build_id,
-                        "build_transfer_path": transfer_path.value,
-                        "build_transfer_mode": transfer_mode.value,
-                        "vram_total_mib": build_result.runtime_info.vram_total_mib,
-                        "local_process_pid": os.getpid(),
-                        "tunnel_pids": tunnel_pids,
-                        "readiness_speed_tok_s": readiness.tokens_per_second,
-                        "readiness_latency_ms": readiness.chat_latency_ms,
-                    }
-                )
-                self._store.update_active(updated_record)
-
-                captured["api_key"] = api_key
-                captured["readiness"] = readiness
-                captured["eff_parallel"] = eff_parallel
-            except BaseException:
-                if gateway is not None:
-                    try:
-                        gateway.stop()
-                    except Exception:
-                        pass
-                if tunnel is not None:
-                    try:
-                        tunnel.stop()
-                    except Exception:
-                        pass
-                captured.pop("gateway", None)
-                captured.pop("tunnel", None)
-                raise
 
         provision_succeeded = False
         try:
-            provision = self._lifecycle.start_session(
-                model_input,
-                gpu=gpu_plan.preferred_gpu if gpu is not None else None,
-                gpu_candidates=None if gpu is not None else gpu_plan.candidate_order,
-                port=port,
-                hf_token_env=hf_token_env,
-                auth_mode=auth_mode,
-                post_provision_hook=_post_provision_hook,
-            )
+            provision = _run_with_provision_stage()
             provision_succeeded = True
 
             refreshed_record = self._store.get_active() or provision.record
@@ -888,6 +1107,9 @@ class ServeOrchestrator:
                     self._store.save_telemetry(telemetry)
                 except Exception as exc:
                     self._logger.warning("Ignoring error saving initial telemetry: %s", exc)
+            if progress is not None:
+                progress.start_stage(RunStage.READY)
+                progress.finish_stage(RunStage.READY)
             return session
         except BaseException as exc:
             gw = captured.get("gateway")
@@ -928,6 +1150,7 @@ class ServeOrchestrator:
         verify_tool_calling: bool = True,
         readiness_timeout: float = 30.0,
         request_timeout_seconds: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+        progress: StageProgressReporter | None = None,
     ) -> tuple[ActiveGatewaySession, RestartDiff]:
         """Restart an active or previous session with preserved settings and a new API key."""
         active = self._store.get_active()
@@ -968,6 +1191,7 @@ class ServeOrchestrator:
             verify_tool_calling=verify_tool_calling,
             readiness_timeout=readiness_timeout,
             request_timeout_seconds=request_timeout_seconds,
+            progress=progress,
         )
 
         new_rec = session.outcome.phase3.provision.record

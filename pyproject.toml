@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "localcolab"
-version = "1.0.1"
+version = "1.2.0"
 description = "Linux CLI for serving Hugging Face GGUF models on Google Colab via private local loopback access."
 readme = "README.md"
 requires-python = ">=3.12"

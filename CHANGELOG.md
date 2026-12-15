@@ -5,6 +5,28 @@ All notable changes to LocalColab will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- **Interactive shell (`localcolab` / `localcolab shell`):**
+  - Added `src/localcolab/shell.py` (`InteractiveShell`) launched automatically when `localcolab` is invoked with no subcommand on an interactive TTY or explicitly via `localcolab shell` (non-TTY no-args still prints help and exits 0), carrying `--auth`, `--verbose`, and `--colab-config`.
+  - Startup banner shows version, one-line session summary or `"no active session"`, and warns on stale/`provisioned` sessions with the `status`/`stop` remedy.
+  - Uses `shlex` parsing, `localcolab> ` prompt, in-memory-only `readline` history (never written to disk), thin wrappers over existing CLI commands (`help`, `status`, `run`, `logs`, `chat`, `restart`, `stop`, `cache`, `doctor`, `update`, `clear`, `exit`/`quit`/EOF), and `Ctrl+C` interruption handling (returning to prompt on `logs --follow`, cleaning up or warning with session ID + `stop` remedy on interrupted `run`, never stopping active sessions on shell exit).
+- **Staged run progress display (`src/localcolab/progress.py`):**
+  - Added `StageProgressReporter` covering all 9 run/restart stages (`resolving model`, `provisioning runtime`, `deploying agent`, `downloading build`, `downloading model`, `starting llama-server`, `opening tunnels`, `readiness checks`, `ready`) with live elapsed timer, TTY spinner / percentage + byte progress bar, and plain non-TTY/verbose output with zero ANSI escapes.
+- **Model precheck before provisioning (`--skip-model-check`, `--yes`):**
+  - Validates Hugging Face metadata before any Colab runtime is provisioned: rejects image-generation and other non-LLM repositories (while allowing vision-language LLMs), reports clear VRAM no-fit errors with model size, target GPU VRAM, and quantization/GPU suggestions, requires explicit confirmation (`--yes` or TTY confirm) for borderline VRAM fits, and provides `--skip-model-check` for offline/metadata bypass.
+- **Environment diagnostics (`localcolab doctor`):**
+  - Added `src/localcolab/doctor.py` checking LocalColab version/location, `colab` discovery and `>= 0.8.1`, OpenSSH `ssh` and `ed25519`/`ecdsa` keys (failing with reason on RSA-only keys), `0o700` state directory permissions, stale/`provisioned` session warnings (`status`/`stop` remedy), and build cache summary without provisioning or printing secrets.
+- **Explicit self-update (`localcolab update`):**
+  - Added `src/localcolab/updater.py` detecting `uv tool`, `pipx`, `pip/venv`, system Python (PEP 668), or unknown installs; executes forced reinstall from GitHub for `uv tool` / `pipx` and prints exact manual instructions (with PEP 668 warning, never `--break-system-packages`) for `pip`/system/unknown installs.
+
+### Fixed
+
+- **SSH loopback tunnel reliability (`src/localcolab/ssh_forward.py`, `src/localcolab/serve_orchestrator.py`):**
+  - Replaced `_open_live_agent_session`'s raw TCP wait with `establish_loopback_tunnel(...)` featuring premature-exit detection, bounded retry/backoff, automatic free local port fallback on collision (when auto-allocated), bounded endpoint probing, stderr preservation across `stop()`, secret redaction, and step-classified `SshForwardError` diagnostics (`connect`, `auth`, `forward`, `probe`) with full automatic runtime cleanup on failure.
+
 ## [1.0.1] - 2026-12-15
 
 ### Fixed

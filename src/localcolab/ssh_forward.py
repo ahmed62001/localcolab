@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,7 @@ from localcolab.errors import (
     ServerStartupError,
     SshForwardError,
 )
+from localcolab.logging import redact_secrets
 from localcolab.models import ColabAdapterProtocol
 from localcolab.protocol import (
     ARCHIVE_SHA256_HEADER,
@@ -1009,12 +1010,17 @@ class SshLoopbackForwarder:
         rc = self._proc.poll()
         return int(rc) if rc is not None else None
 
-    def read_stderr_excerpt(self, max_chars: int = 400) -> str:
-        """Read a bounded stderr excerpt only after the SSH process has exited."""
+    def read_stderr_excerpt(
+        self,
+        max_chars: int = 400,
+        *,
+        extra_secrets: Iterable[str] = (),
+    ) -> str:
+        """Read a bounded, redacted stderr excerpt only after the SSH process has exited."""
         if max_chars <= 0:
             return ""
         if self._cached_stderr is not None:
-            return self._cached_stderr[:max_chars]
+            return redact_secrets(self._cached_stderr, extra_secrets=extra_secrets)[:max_chars]
         proc = self._proc
         if proc is None or proc.poll() is None:
             return ""
@@ -1029,8 +1035,9 @@ class SshLoopbackForwarder:
             text = raw.decode("utf-8", errors="replace").strip()
         else:
             text = str(raw).strip()
-        self._cached_stderr = text
-        return text[:max_chars]
+        redacted = redact_secrets(text, extra_secrets=extra_secrets)
+        self._cached_stderr = redacted
+        return redacted[:max_chars]
 
     def wait_ready(self, timeout: float = 15.0, poll_interval: float = 0.2) -> None:
         """Wait until the forwarded loopback TCP port accepts connections or fail fast on exit."""
@@ -1182,6 +1189,8 @@ class SshLoopbackForwarder:
                     if still_pgid_live and pgid is not None:
                         _wait_for_pgid_exit(pgid, timeout=1.0, min_starttime=starttime)
         finally:
+            if self._cached_stderr is None and proc.poll() is not None:
+                self.read_stderr_excerpt(max_chars=2000)
             stderr = getattr(proc, "stderr", None)
             if stderr is not None and hasattr(stderr, "close"):
                 try:
@@ -1312,6 +1321,271 @@ class InferenceTunnel:
         self.stop()
 
 
+_AUTH_SSH_MARKERS: tuple[str, ...] = (
+    "permission denied",
+    "authentication failed",
+    "publickey",
+    "auth fail",
+    "no supported authentication methods",
+    "sign_and_send_pubkey",
+    "host key verification failed",
+    "ssh-rsa",
+)
+_PORT_COLLISION_MARKERS: tuple[str, ...] = (
+    "address already in use",
+    "cannot listen to port",
+    "could not request local forwarding",
+    "channel_setup_fwd_listener",
+    "already in use",
+    "cannot bind",
+)
+_FORWARD_SSH_MARKERS: tuple[str, ...] = (
+    *_PORT_COLLISION_MARKERS,
+    "administratively prohibited",
+    "port forwarding failed",
+    "not owned by",
+    "unexpected process",
+)
+_CONNECT_SSH_MARKERS: tuple[str, ...] = (
+    "connection refused",
+    "connection timed out",
+    "timed out",
+    "connection closed",
+    "connection reset",
+    "proxycommand",
+    "kex_exchange_identification",
+    "no route to host",
+    "network is unreachable",
+)
+
+
+def _classify_ssh_failure_step(text: str, *, default_step: str = "connect") -> str:
+    lower = text.lower()
+    if any(marker in lower for marker in _AUTH_SSH_MARKERS):
+        return "auth"
+    if any(marker in lower for marker in _FORWARD_SSH_MARKERS):
+        return "forward"
+    if any(marker in lower for marker in _CONNECT_SSH_MARKERS):
+        return "connect"
+    return default_step
+
+
+def _is_port_collision(exc: BaseException, stderr_text: str) -> bool:
+    if isinstance(exc, PortUnavailableError):
+        return True
+    combined = f"{exc}\n{stderr_text}".lower()
+    return any(marker in combined for marker in _PORT_COLLISION_MARKERS)
+
+
+def establish_loopback_tunnel(
+    adapter: ColabAdapterProtocol,
+    session_name: str,
+    *,
+    remote_port: int,
+    local_host: str = "127.0.0.1",
+    local_port: int | None = None,
+    allow_port_fallback: bool | None = None,
+    identity: Path | None = None,
+    force: bool = False,
+    ssh_binary: str = "ssh",
+    server_alive_interval: int | None = 15,
+    server_alive_count_max: int | None = 3,
+    total_budget: float = 45.0,
+    attempt_timeout: float = 15.0,
+    initial_backoff: float = 0.5,
+    max_backoff: float = 4.0,
+    max_attempts: int = 4,
+    probe_timeout: float = 5.0,
+    wait_remote_ready: Callable[[], None] | None = None,
+    probe: Callable[[int], None] | None = None,
+    popen_factory: Callable[..., Any] | None = None,
+    forwarder_cls: type[SshLoopbackForwarder] = SshLoopbackForwarder,
+    port_allocator: Callable[[str], int] | None = None,
+    wait_ready_fallback: Callable[[int, float], None] | None = None,
+    extra_secrets: Iterable[str] = (),
+    sleep_fn: Callable[[float], None] = time.sleep,
+    monotonic_fn: Callable[[], float] = time.monotonic,
+) -> SshLoopbackForwarder:
+    """Establish a private SSH loopback tunnel with readiness wait, retry/backoff, and probe."""
+    _validate_loopback_host(local_host)
+    if total_budget <= 0:
+        raise InvalidInputError(
+            summary=f"Invalid total_budget {total_budget}; must be > 0.",
+            suggested_fix="Provide a positive total timeout budget in seconds.",
+        )
+    if attempt_timeout <= 0:
+        raise InvalidInputError(
+            summary=f"Invalid attempt_timeout {attempt_timeout}; must be > 0.",
+            suggested_fix="Provide a positive per-attempt timeout in seconds.",
+        )
+    if max_attempts < 1:
+        raise InvalidInputError(
+            summary=f"Invalid max_attempts {max_attempts}; must be >= 1.",
+            suggested_fix="Provide max_attempts >= 1.",
+        )
+
+    fallback_enabled = (local_port is None) if allow_port_fallback is None else allow_port_fallback
+    secrets_tuple = tuple(extra_secrets)
+    allocator = port_allocator or allocate_loopback_port
+
+    if wait_remote_ready is not None:
+        wait_remote_ready()
+
+    start_time = monotonic_fn()
+    deadline = start_time + total_budget
+    backoff = max(0.05, initial_backoff)
+
+    last_step = "connect"
+    last_stderr = ""
+    last_exc: Exception | None = None
+    last_port = local_port if local_port is not None else 0
+    attempts_made = 0
+    current_port = local_port
+
+    while attempts_made < max_attempts:
+        remaining_budget = deadline - monotonic_fn()
+        if attempts_made > 0 and remaining_budget <= 0:
+            break
+
+        attempts_made += 1
+        if current_port is None:
+            current_port = allocator(local_host)
+        last_port = current_port
+
+        fwd_kwargs: dict[str, Any] = {
+            "local_port": current_port,
+            "remote_port": remote_port,
+            "local_host": local_host,
+            "identity": identity,
+            "force": force,
+            "ssh_binary": ssh_binary,
+            "server_alive_interval": server_alive_interval,
+            "server_alive_count_max": server_alive_count_max,
+        }
+        if popen_factory is not None:
+            fwd_kwargs["popen_factory"] = popen_factory
+        forwarder = forwarder_cls(adapter, session_name, **fwd_kwargs)
+
+        failed_step = "connect"
+        try:
+            forwarder.start()
+
+            step_timeout = max(0.05, min(attempt_timeout, max(0.05, deadline - monotonic_fn())))
+            if hasattr(forwarder, "wait_ready"):
+                forwarder.wait_ready(timeout=step_timeout)
+            elif wait_ready_fallback is not None:
+                wait_ready_fallback(current_port, step_timeout)
+
+            if probe is not None:
+                failed_step = "probe"
+                probe_deadline = min(deadline, monotonic_fn() + max(0.2, probe_timeout))
+                while True:
+                    if hasattr(forwarder, "is_running") and not forwarder.is_running():
+                        code = forwarder.exit_code() if hasattr(forwarder, "exit_code") else None
+                        excerpt = (
+                            forwarder.read_stderr_excerpt(extra_secrets=secrets_tuple)
+                            if hasattr(forwarder, "read_stderr_excerpt")
+                            else ""
+                        )
+                        detail = f"exit code {code}" if code is not None else "exited"
+                        if excerpt:
+                            detail = f"{detail}: {excerpt}"
+                        raise SshForwardError(
+                            summary=f"SSH loopback forwarder exited during probe ({detail}).",
+                            cause=excerpt or f"SSH forwarder exited ({detail}).",
+                        )
+                    try:
+                        probe(current_port)
+                        break
+                    except AgentMismatchError:
+                        raise
+                    except Exception:
+                        probe_rem = probe_deadline - monotonic_fn()
+                        if probe_rem <= 0:
+                            raise
+                        sleep_fn(min(0.25, probe_rem))
+
+            return forwarder
+        except (InvalidInputError, AgentMismatchError):
+            forwarder.stop()
+            raise
+        except Exception as exc:
+            forwarder.stop()
+            last_exc = exc
+            stderr_excerpt = (
+                forwarder.read_stderr_excerpt(extra_secrets=secrets_tuple)
+                if hasattr(forwarder, "read_stderr_excerpt")
+                else ""
+            )
+            stderr_excerpt = redact_secrets(stderr_excerpt, extra_secrets=secrets_tuple)
+            if stderr_excerpt:
+                last_stderr = stderr_excerpt
+
+            exc_detail = redact_secrets(str(exc), extra_secrets=secrets_tuple)
+            if failed_step == "probe" and not stderr_excerpt:
+                last_step = "probe"
+            else:
+                combined_diag = "\n".join(part for part in (stderr_excerpt, exc_detail) if part)
+                last_step = _classify_ssh_failure_step(combined_diag, default_step=failed_step)
+
+            collision = _is_port_collision(exc, stderr_excerpt)
+            if collision and not fallback_enabled:
+                if isinstance(exc, PortUnavailableError):
+                    raise
+                detail_msg = last_stderr or exc_detail or "Port binding failed."
+                raise SshForwardError(
+                    summary=(
+                        f"SSH loopback tunnel failed at step 'forward' on "
+                        f"{local_host}:{current_port} -> 127.0.0.1:{remote_port}: {detail_msg}"
+                    ),
+                    cause=detail_msg,
+                    recovery_attempted=(
+                        f"Stopped local SSH forwarder after port collision on "
+                        f"{local_host}:{current_port}."
+                    ),
+                    runtime_may_be_active=True,
+                ) from exc
+
+            if collision and fallback_enabled:
+                last_step = "forward"
+                current_port = None
+                continue
+
+            if attempts_made >= max_attempts:
+                break
+            rem = deadline - monotonic_fn()
+            if rem <= 0:
+                break
+            sleep_fn(min(backoff, rem))
+            backoff = min(max_backoff, backoff * 2.0)
+
+    detail_parts: list[str] = []
+    if last_stderr:
+        detail_parts.append(f"ssh stderr: {last_stderr}")
+    if last_exc is not None:
+        redacted_exc = redact_secrets(
+            getattr(last_exc, "cause", None) or str(last_exc),
+            extra_secrets=secrets_tuple,
+        )
+        if redacted_exc and redacted_exc not in last_stderr:
+            detail_parts.append(redacted_exc)
+    cause_text = "; ".join(detail_parts) or "Tunnel did not become reachable before budget expired."
+
+    raise SshForwardError(
+        summary=(
+            f"SSH loopback tunnel failed at step '{last_step}' for "
+            f"{local_host}:{last_port} -> 127.0.0.1:{remote_port} "
+            f"after {attempts_made} attempt(s)."
+        ),
+        cause=cause_text,
+        recovery_attempted=(
+            f"Stopped local SSH forwarder after {attempts_made} attempt(s) "
+            f"within {total_budget:.1f}s budget."
+        ),
+        runtime_may_be_active=True,
+    ) from last_exc
+
+
 def open_inference_tunnel(
     adapter: ColabAdapterProtocol,
     session_name: str,
@@ -1319,40 +1593,40 @@ def open_inference_tunnel(
     remote_port: int = 8081,
     local_host: str = "127.0.0.1",
     local_port: int | None = None,
+    allow_port_fallback: bool | None = None,
     identity: Path | None = None,
     force: bool = False,
     ready_timeout: float = 15.0,
+    total_budget: float | None = None,
+    probe: Callable[[int], None] | None = None,
+    extra_secrets: Iterable[str] = (),
     popen_factory: Callable[..., Any] | None = None,
 ) -> InferenceTunnel:
     """Open and wait for a dedicated SSH loopback tunnel to remote `llama-server`."""
     _validate_loopback_host(local_host)
-    resolved_local_port = allocate_loopback_port(local_host) if local_port is None else local_port
-    forwarder = SshLoopbackForwarder(
+    if total_budget is not None:
+        effective_budget = total_budget
+    elif ready_timeout >= 15.0:
+        effective_budget = 45.0
+    else:
+        effective_budget = max(0.05, ready_timeout)
+
+    attempt_timeout = min(max(0.05, ready_timeout), 15.0)
+    forwarder = establish_loopback_tunnel(
         adapter,
         session_name,
-        local_port=resolved_local_port,
         remote_port=remote_port,
         local_host=local_host,
+        local_port=local_port,
+        allow_port_fallback=allow_port_fallback,
         identity=identity,
         force=force,
+        total_budget=effective_budget,
+        attempt_timeout=attempt_timeout,
+        probe=probe,
+        extra_secrets=extra_secrets,
         popen_factory=popen_factory,
     )
-    try:
-        forwarder.start()
-        forwarder.wait_ready(timeout=ready_timeout)
-    except (SshForwardError, PortUnavailableError):
-        forwarder.stop()
-        raise
-    except Exception as exc:
-        forwarder.stop()
-        raise SshForwardError(
-            summary=(
-                f"Failed to establish inference SSH tunnel on "
-                f"{local_host}:{resolved_local_port} -> 127.0.0.1:{remote_port}."
-            ),
-            cause=str(exc),
-        ) from exc
-
     return InferenceTunnel(forwarder)
 
 

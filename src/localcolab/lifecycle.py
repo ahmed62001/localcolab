@@ -163,39 +163,54 @@ class SessionLifecycle:
                             f"Tried fallback GPU order: {' -> '.join(attempted_gpus)}."
                         )
                     raise
-        except Exception as exc:
-            if isinstance(exc, LocalColabError) and exc.runtime_may_be_active:
+        except (Exception, KeyboardInterrupt) as exc:
+            is_interrupt = isinstance(exc, KeyboardInterrupt)
+            may_be_active = is_interrupt or (
+                isinstance(exc, LocalColabError) and exc.runtime_may_be_active
+            )
+            if may_be_active:
                 self._logger.warning(
-                    "Provisioning failed with possible active runtime '%s'; "
+                    "Provisioning interrupted/failed with possible active runtime '%s'; "
                     "attempting best-effort cleanup.",
                     colab_session_name,
                 )
                 cleanup_detail = "Stop verification did not confirm removal."
+                cleanup_confirmed = False
                 try:
                     cleanup_res = self._adapter.stop_session(colab_session_name)
                     if cleanup_res.confirmed:
-                        exc.recovery_attempted = (
-                            f"Best-effort cleanup confirmed removal of '{colab_session_name}'."
-                        )
-                        exc.runtime_may_be_active = False
+                        cleanup_confirmed = True
+                        if isinstance(exc, LocalColabError):
+                            exc.recovery_attempted = (
+                                f"Best-effort cleanup confirmed removal of '{colab_session_name}'."
+                            )
+                            exc.runtime_may_be_active = False
                     else:
                         cleanup_detail = cleanup_res.message or cleanup_detail
-                        exc.recovery_attempted = (
-                            f"Attempted best-effort cleanup of '{colab_session_name}', "
-                            f"but removal was not confirmed: {cleanup_res.message}"
-                        )
+                        if isinstance(exc, LocalColabError):
+                            exc.recovery_attempted = (
+                                f"Attempted best-effort cleanup of '{colab_session_name}', "
+                                f"but removal was not confirmed: {cleanup_res.message}"
+                            )
                 except Exception as cleanup_exc:
                     cleanup_detail = str(cleanup_exc)
-                    exc.recovery_attempted = (
-                        f"Attempted best-effort cleanup of '{colab_session_name}', "
-                        f"which raised: {cleanup_exc}"
-                    )
+                    if isinstance(exc, LocalColabError):
+                        exc.recovery_attempted = (
+                            f"Attempted best-effort cleanup of '{colab_session_name}', "
+                            f"which raised: {cleanup_exc}"
+                        )
 
-                if exc.runtime_may_be_active:
-                    self._preserve_cleanup_unknown(record, exc, cleanup_detail)
+                if not cleanup_confirmed:
+                    self._preserve_cleanup_unknown(
+                        record,
+                        exc if not is_interrupt else "Interrupted by user",
+                        cleanup_detail,
+                    )
                     raise
 
-            self._store.mark_failed_and_clear_active(str(exc))
+            self._store.mark_failed_and_clear_active(
+                "Interrupted by user" if is_interrupt else str(exc)
+            )
             raise
 
         assert info is not None
@@ -214,9 +229,9 @@ class SessionLifecycle:
         if post_provision_hook is not None:
             try:
                 post_provision_hook(provisioned_record, info)
-            except Exception as hook_exc:
+            except (Exception, KeyboardInterrupt) as hook_exc:
                 self._logger.warning(
-                    "Post-provision hook failed for '%s'; rolling back Colab runtime.",
+                    "Post-provision hook failed/interrupted for '%s'; rolling back Colab runtime.",
                     colab_session_name,
                 )
                 cleanup_result: StopResult | None = None
@@ -230,11 +245,18 @@ class SessionLifecycle:
                     cleanup_error = exc
 
                 if cleanup_result is not None and cleanup_result.confirmed:
-                    self._store.mark_failed_and_clear_active(str(hook_exc))
+                    err_label = (
+                        "Interrupted by user"
+                        if isinstance(hook_exc, KeyboardInterrupt)
+                        else str(hook_exc)
+                    )
+                    self._store.mark_failed_and_clear_active(err_label)
                     recovery_note = (
                         f"Automatically stopped and confirmed removal of Colab session "
                         f"'{colab_session_name}'."
                     )
+                    if isinstance(hook_exc, KeyboardInterrupt):
+                        raise
                     if isinstance(hook_exc, LocalColabError):
                         hook_exc.recovery_attempted = recovery_note
                         hook_exc.runtime_may_be_active = False
@@ -257,6 +279,8 @@ class SessionLifecycle:
                     )
                 )
                 self._preserve_cleanup_unknown(provisioned_record, hook_exc, cleanup_detail)
+                if isinstance(hook_exc, KeyboardInterrupt):
+                    raise
                 raise ColabCleanupError(
                     summary=(
                         f"Post-provision setup failed and automatic cleanup of "
