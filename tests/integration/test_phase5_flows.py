@@ -2150,7 +2150,7 @@ def test_fresh_linux_install_uv_and_pipx_isolated(tmp_path: Path, method: str) -
         check=False,
     )
     assert ver_proc.returncode == 0, ver_proc.stderr
-    assert "localcolab 1.3.0" in ver_proc.stdout
+    assert "localcolab 1.3.1" in ver_proc.stdout
 
     help_proc = subprocess.run(
         [str(installed_bin), "--help"],

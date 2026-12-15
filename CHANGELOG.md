@@ -5,6 +5,19 @@ All notable changes to LocalColab will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-16
+
+### Fixed & Improved
+
+- **TUI quit guard while mutating commands are in flight (`src/localcolab/tui.py`):**
+  - Routed all TUI quit paths (`Ctrl+Q`, `exit`, `quit`, panel `exit | quit`, and small-terminal quit/switch buttons) through `_request_exit()`, opening a confirmation modal naming any in-flight mutating command (`run`, `restart`, `stop`, `login`, `logout`, `update`, `cache delete`, `cache upload-drive`) instead of terminating a worker mid-provision or mid-update.
+  - Displays half-updated installation warnings for `update`, compute-unit consumption warnings and active session ID/name/status for Colab operations, and the `localcolab status` / `localcolab stop` remedy before leaving.
+- **Local-only header and status refresh (`src/localcolab/tui.py`):**
+  - `refresh_status()` and `_format_header_text()` read strictly from local `SessionStore.get_active()` and local auth metadata, never polling the `colab` CLI, network, or OAuth on a timer.
+- **TUI workers, explicit output sink, inert rendering, and cooperative cancellation (`src/localcolab/tui.py`, `src/localcolab/cli.py`):**
+  - Long-running commands run inside Textual background workers with an explicit `TuiOutputSink` (`_TuiLineStream(io.StringIO)` and `emit=` callbacks on CLI helpers; zero global `redirect_stdout`/`redirect_stderr` or real-terminal prints while active, `login` suspend excepted), enforcing one mutating command at a time.
+  - Renders model/log output as inert `rich.text.Text` plain text with ANSI/control characters (including `U+2028`/`U+2029`) stripped, adds `ConfirmActionModal` for `stop`/`restart`/`cache delete`, emits an exit-and-relaunch notice after successful `update`, cleans up cancelled `run` sessions automatically on `Ctrl+C`, and respects `NO_COLOR` and `TERM=dumb`.
+
 ## [1.3.0] - 2026-12-16
 
 ### Added

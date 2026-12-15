@@ -19,6 +19,7 @@ from textual import events
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.suggester import SuggestFromList
 from textual.widgets import Button, Footer, Input, Label, ListItem, ListView, RichLog, Static
@@ -892,6 +893,8 @@ class LocalColabTuiApp(App[int]):
 
     def refresh_status(self) -> None:
         """Refresh header and banner from local state only (no CLI, OAuth, or network)."""
+        if not self.is_running:
+            return
         active_record: SessionRecord | None = None
         state_error: str | None = None
         try:
@@ -899,10 +902,14 @@ class LocalColabTuiApp(App[int]):
         except Exception as exc:
             state_error = self._sanitize_text(f"Warning: Could not inspect session state: {exc}")
 
-        header = self.query_one("#header-bar", Static)
+        try:
+            header = self.query_one("#header-bar", Static)
+            banner = self.query_one("#stale-banner", Static)
+        except NoMatches:
+            return
+
         header.update(Text(self._format_header_text(active_record)))
 
-        banner = self.query_one("#stale-banner", Static)
         if state_error:
             banner.update(Text(state_error))
             banner.add_class("visible")
@@ -917,7 +924,12 @@ class LocalColabTuiApp(App[int]):
             banner.remove_class("visible")
 
     def _refresh_run_status(self) -> None:
-        status_widget = self.query_one("#run-status", Static)
+        if not self.is_running:
+            return
+        try:
+            status_widget = self.query_one("#run-status", Static)
+        except NoMatches:
+            return
         with self._state_lock:
             tasks = list(self._active_tasks.values())
         if not tasks:
@@ -936,8 +948,13 @@ class LocalColabTuiApp(App[int]):
 
     def _append_log(self, text: str) -> None:
         """Append redacted, inert plain text to `#output-log`."""
+        if not self.is_running:
+            return
+        try:
+            log_widget = self.query_one("#output-log", RichLog)
+        except NoMatches:
+            return
         cleaned = self._sanitize_text(text)
-        log_widget = self.query_one("#output-log", RichLog)
         for line in cleaned.splitlines() or [""]:
             # Wrap in rich.text.Text so brackets like `[bold]` are never interpreted as markup.
             log_widget.write(Text(line))
