@@ -5,6 +5,16 @@ All notable changes to LocalColab will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-16
+
+### Added & Fixed
+
+- **In-shell Google `login` / `logout` commands (`src/localcolab/colab_cli.py`, `src/localcolab/shell.py`):**
+  - Added `login` and `logout` commands inside the interactive shell and auth mode display in the startup banner (`Auth: <mode>`).
+  - Under `--auth oauth2`, `login` invokes the discovered `colab` binary with `usage` inheriting `stdin`/`stdout`/`stderr` so the official OAuth URL and authorization code paste work without capturing or logging codes or tokens (pointing to `logout` first when switching Google accounts).
+  - `logout` invokes `colab logout`, and refuses while a Colab session is active or provisioned until `stop` (preventing loss of cached runtime proxy tokens needed to release the active runtime).
+  - Under `--auth adc`, `login` and `logout` print `gcloud auth application-default login` / `revoke` guidance without claiming `colab logout` switches `gcloud` accounts or invoking `colab auth`.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added
