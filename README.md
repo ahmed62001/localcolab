@@ -117,8 +117,9 @@ localcolab [--version] [--verbose | --debug] [--auth oauth2|adc] [--colab-config
 
 Running `localcolab` with no subcommand in an interactive terminal (or running `localcolab shell` explicitly) opens a simple REPL shell (`localcolab> `) with in-memory-only command history:
 
-- Shows the LocalColab version and current session status (warning if a stale/`provisioned` session may still hold a Colab runtime, with `status`/`stop` remedy).
-- Supports `help`, `status`, `run <model> [opts]`, `logs [--follow]`, `chat [message]`, `restart`, `stop`, `cache ...`, `doctor`, `update`, `clear`, and `exit`/`quit`.
+- Shows the LocalColab version, configured auth mode (and safe account identifier if exposed), and current session status (warning if a stale/`provisioned` session may still hold a Colab runtime, with `status`/`stop` remedy).
+- Supports `help`, `login`, `logout [--yes]`, `status`, `run <model> [opts]`, `logs [--follow]`, `chat [message]`, `restart`, `stop`, `cache ...`, `doctor`, `update`, `clear`, and `exit`/`quit`.
+- `login` / `logout` delegate exclusively to the official `google-colab-cli` (`oauth2` OS keyring) or `gcloud` (`adc`) flows without printing, storing, or logging credentials; if a session is active, `logout` warns and asks for explicit confirmation.
 - `Ctrl+C` at the prompt re-prompts; `Ctrl+C` during `logs --follow` returns to the prompt; exiting the shell never stops an active Colab session.
 - Non-TTY invocations with no subcommand print help and exit `0`.
 

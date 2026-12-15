@@ -435,3 +435,201 @@ def test_shell_uses_in_memory_readline_only_no_history_file(
     assert write_calls == []
     assert read_calls == []
     assert added == []
+
+
+def test_shell_login_and_logout_dispatch_via_mocked_colab_adapter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from localcolab.colab_cli import ColabCliAdapter, CommandResult
+
+    fake_bin = tmp_path / "colab"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+    recorded_cmds: list[list[str]] = []
+
+    class _MockRunner:
+        def run(self, args: Any, **kwargs: Any) -> CommandResult:
+            _ = kwargs
+            cmd = list(args)
+            recorded_cmds.append(cmd)
+            return CommandResult(args=tuple(cmd), returncode=0, stdout="ok", stderr="")
+
+    reg = SecretRegistry()
+    oauth_adapter = ColabCliAdapter(
+        binary_path=fake_bin,
+        auth_mode=AuthMode.OAUTH2,
+        runner=_MockRunner(),  # type: ignore[arg-type]
+        registry=reg,
+    )
+    cfg = LocalColabConfig.from_env(
+        state_dir=tmp_path / "state",
+        cache_dir=tmp_path / "cache",
+        log_dir=tmp_path / "logs",
+    )
+    store = SessionStore(cfg.state_dir, secret_registry=reg)
+    rt = CliRuntime(
+        config=cfg,
+        registry=reg,
+        logger=logging.getLogger("test-auth"),
+        store=store,
+        adapter=oauth_adapter,  # type: ignore[arg-type]
+        lifecycle=SessionLifecycle(store=store, adapter=oauth_adapter),  # type: ignore[arg-type]
+    )
+
+    out = io.StringIO()
+    err = io.StringIO()
+    shell = InteractiveShell(
+        runtime=rt,
+        stdin=io.StringIO("login\nlogout\nexit\n"),
+        stdout=out,
+        stderr=err,
+        is_tty=False,
+    )
+    assert shell.run() == 0
+    assert "Auth: oauth2" in out.getvalue()
+    assert "Authenticated with Google Colab (--auth oauth2)" in out.getvalue()
+    assert "Signed out of Google Colab" in out.getvalue()
+    assert recorded_cmds[0][:5] == [
+        str(fake_bin),
+        "--auth",
+        "oauth2",
+        "--no-public-api",
+        "sessions",
+    ]
+    assert recorded_cmds[1][:5] == [str(fake_bin), "--auth", "oauth2", "--no-public-api", "logout"]
+
+    # ADC mode dispatches to gcloud application-default login / revoke.
+    adc_cmds: list[list[str]] = []
+
+    class _MockAdcRunner:
+        def run(self, args: Any, **kwargs: Any) -> CommandResult:
+            _ = kwargs
+            cmd = list(args)
+            adc_cmds.append(cmd)
+            return CommandResult(args=tuple(cmd), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("localcolab.colab_cli.shutil.which", lambda n: "/usr/bin/gcloud")
+    adc_adapter = ColabCliAdapter(
+        binary_path=fake_bin,
+        auth_mode=AuthMode.ADC,
+        runner=_MockAdcRunner(),  # type: ignore[arg-type]
+        registry=reg,
+    )
+    rt_adc = CliRuntime(
+        config=cfg,
+        registry=reg,
+        logger=logging.getLogger("test-auth-adc"),
+        store=store,
+        adapter=adc_adapter,  # type: ignore[arg-type]
+        lifecycle=SessionLifecycle(store=store, adapter=adc_adapter),  # type: ignore[arg-type]
+    )
+    out_adc = io.StringIO()
+    shell_adc = InteractiveShell(
+        auth_mode=AuthMode.ADC,
+        runtime=rt_adc,
+        stdin=io.StringIO("login\nlogout\nexit\n"),
+        stdout=out_adc,
+        stderr=io.StringIO(),
+        is_tty=False,
+    )
+    assert shell_adc.run() == 0
+    assert "Auth: adc" in out_adc.getvalue()
+    assert adc_cmds[0][:4] == ["/usr/bin/gcloud", "auth", "application-default", "login"]
+    assert adc_cmds[1] == ["/usr/bin/gcloud", "auth", "application-default", "revoke", "--quiet"]
+
+
+def test_shell_logout_requires_confirmation_with_active_session(tmp_path: Path) -> None:
+    class _AuthAdapter(_StubAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.logout_calls = 0
+
+        def get_auth_summary(self) -> tuple[str, str | None]:
+            return ("oauth2", "alice@example.com")
+
+        def logout(self) -> str:
+            self.logout_calls += 1
+            return "Signed out."
+
+    rt, _ = _make_runtime(tmp_path)
+    auth_adp = _AuthAdapter()
+    rt.adapter = auth_adp  # type: ignore[assignment]
+    rt.store.begin_provisioning(_make_record(session_id="sess-active-auth"))
+
+    # Declining confirmation cancels logout.
+    out_cancel = io.StringIO()
+    err_cancel = io.StringIO()
+    shell_cancel = InteractiveShell(
+        runtime=rt,
+        stdin=io.StringIO("logout\nn\nexit\n"),
+        stdout=out_cancel,
+        stderr=err_cancel,
+        is_tty=False,
+    )
+    assert shell_cancel.run() == 0
+    assert "Auth: oauth2 (alice@example.com)" in out_cancel.getvalue()
+    assert "sess-active-auth" in err_cancel.getvalue()
+    assert "Logout cancelled." in out_cancel.getvalue()
+    assert auth_adp.logout_calls == 0
+
+    # Confirming with 'y' proceeds, and '--yes' also proceeds.
+    out_confirm = io.StringIO()
+    shell_confirm = InteractiveShell(
+        runtime=rt,
+        stdin=io.StringIO("logout\ny\nlogout --yes\nexit\n"),
+        stdout=out_confirm,
+        stderr=io.StringIO(),
+        is_tty=False,
+    )
+    assert shell_confirm.run() == 0
+    assert auth_adp.logout_calls == 2
+    assert out_confirm.getvalue().count("Signed out.") == 2
+
+
+def test_shell_login_logout_errors_stay_in_shell_and_redact_secrets(tmp_path: Path) -> None:
+    from localcolab.errors import ColabAuthError
+
+    secret_token = "ya29.fake_oauth_access_token_xyz123"
+    bearer_secret = "lc_sk_secret_token_999"
+
+    class _FailingAuthAdapter(_StubAdapter):
+        def get_auth_summary(self) -> tuple[str, str | None]:
+            return ("oauth2", f"user {secret_token}")
+
+        def login(self) -> str:
+            raise ColabAuthError(
+                summary="OAuth login failed.",
+                cause=f"Token error: {secret_token} Bearer {bearer_secret}",
+                suggested_fix="Run `colab logout` and retry.",
+            )
+
+        def logout(self) -> str:
+            raise ColabAuthError(
+                summary="Logout failed.",
+                cause=f"Keyring error with {bearer_secret}",
+                suggested_fix="Unlock keyring and retry.",
+            )
+
+    rt, _ = _make_runtime(tmp_path)
+    rt.registry.register(secret_token)
+    rt.registry.register(bearer_secret)
+    rt.adapter = _FailingAuthAdapter()  # type: ignore[assignment]
+
+    out = io.StringIO()
+    err = io.StringIO()
+    shell = InteractiveShell(
+        runtime=rt,
+        stdin=io.StringIO("login\nlogout\nhelp\nexit\n"),
+        stdout=out,
+        stderr=err,
+        is_tty=False,
+    )
+    assert shell.run() == 0
+
+    combined = out.getvalue() + err.getvalue()
+    assert secret_token not in combined
+    assert bearer_secret not in combined
+    assert "Error [auth_failure]: OAuth login failed." in err.getvalue()
+    assert "Error [auth_failure]: Logout failed." in err.getvalue()
+    assert "Available commands:" in out.getvalue()
