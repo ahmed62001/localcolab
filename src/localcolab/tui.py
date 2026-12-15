@@ -758,6 +758,7 @@ class LocalColabTuiApp(App[int]):
         self._next_task_id: int = 0
         self._active_tasks: dict[int, _ActiveTask] = {}
         self.fallback_to_plain: bool = False
+        self.exit_notice: str | None = None
 
     def compose(self) -> ComposeResult:
         yield Static("", id="header-bar")
@@ -852,7 +853,12 @@ class LocalColabTuiApp(App[int]):
             args.append("--verbose")
         return args
 
+    def _get_local_active_record(self) -> SessionRecord | None:
+        """Read local session state only; never invoke colab CLI, OAuth, or network."""
+        return self._get_runtime().store.get_active()
+
     def _format_header_text(self, active_record: SessionRecord | None) -> str:
+        """Format header text purely from local config/auth summary and local SessionRecord."""
         runtime = self._runtime
         if runtime is None:
             try:
@@ -885,11 +891,11 @@ class LocalColabTuiApp(App[int]):
         return self._sanitize_text(f"LocalColab v{__version__}  |  {auth_part}  |  {session_part}")
 
     def refresh_status(self) -> None:
-        """Refresh the header bar and stale-session warning banner from current state."""
+        """Refresh header and banner from local state only (no CLI, OAuth, or network)."""
         active_record: SessionRecord | None = None
         state_error: str | None = None
         try:
-            active_record = self._get_runtime().store.get_active()
+            active_record = self._get_local_active_record()
         except Exception as exc:
             state_error = self._sanitize_text(f"Warning: Could not inspect session state: {exc}")
 
@@ -986,10 +992,9 @@ class LocalColabTuiApp(App[int]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "btn-plain-shell":
-            self.fallback_to_plain = True
-            self.exit(0)
+            self._request_exit(fallback_to_plain=True)
         elif event.button.id == "btn-small-quit":
-            self.exit(0)
+            self._request_exit(fallback_to_plain=False)
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         item = event.item
@@ -1006,7 +1011,7 @@ class LocalColabTuiApp(App[int]):
             self.query_one("#output-log", RichLog).clear()
             return
         if kind == "exit":
-            self.exit(0)
+            self._request_exit(fallback_to_plain=False)
             return
         if kind == "prefill":
             inp = self.query_one("#command-input", Input)
@@ -1143,7 +1148,7 @@ class LocalColabTuiApp(App[int]):
         args = tokens[1:]
 
         if cmd in {"exit", "quit"}:
-            self.exit(0)
+            self._request_exit(fallback_to_plain=False)
             return
 
         if cmd == "help":
@@ -1859,9 +1864,77 @@ class LocalColabTuiApp(App[int]):
         names = ", ".join(task.cmd for task in tasks)
         self._append_log(f"Cancelling {names}...")
 
+    def _build_in_flight_exit_warning(
+        self,
+        cmd: str,
+        active_record: SessionRecord | None,
+    ) -> str:
+        lines = [f"Warning: Mutating command `{cmd}` is currently in progress."]
+        if cmd == "update":
+            lines.append(
+                "Leaving now may terminate the installer mid-flight and leave a half-updated "
+                "LocalColab installation."
+            )
+        else:
+            lines.append(
+                "Leaving now may abandon an in-flight Colab operation and leave a provisioned "
+                "Colab runtime consuming compute units."
+            )
+        if active_record is not None:
+            lines.append(
+                f"Active session: {active_record.session_id} "
+                f"({active_record.colab_session_name}, status={active_record.status.value})."
+            )
+        else:
+            lines.append("No completed session record was saved yet, or provisioning is in flight.")
+        lines.append(
+            "Remedy: Wait for the command to finish (or press Ctrl+C to cancel safely), "
+            "or run `localcolab status` and `localcolab stop` to release any Colab runtime."
+        )
+        return "\n".join(lines)
+
+    def _request_exit(self, *, fallback_to_plain: bool = False) -> None:
+        with self._state_lock:
+            active_mutating = next((t for t in self._active_tasks.values() if t.mutating), None)
+        if active_mutating is None:
+            self.fallback_to_plain = fallback_to_plain
+            self.exit(0)
+            return
+
+        if isinstance(self.screen, ConfirmActionModal):
+            return
+
+        try:
+            active_record = self._get_local_active_record()
+        except Exception:
+            active_record = None
+        warning_text = self._build_in_flight_exit_warning(active_mutating.cmd, active_record)
+
+        def _on_confirm(confirmed: bool | None) -> None:
+            if confirmed:
+                self.exit_notice = warning_text
+                self._append_log(warning_text)
+                self.fallback_to_plain = fallback_to_plain
+                self.exit(0)
+            else:
+                self._append_log(
+                    f"Exit cancelled; `{active_mutating.cmd}` is still running. "
+                    "Press Ctrl+C to cancel it safely."
+                )
+
+        self.push_screen(
+            ConfirmActionModal(
+                title=f"Mutating command `{active_mutating.cmd}` in progress",
+                message=f"{warning_text}\n\nLeave the TUI anyway?",
+                confirm_label="Leave Anyway",
+                confirm_variant="error",
+            ),
+            callback=_on_confirm,
+        )
+
     def action_quit_tui(self) -> None:
-        """Exit the TUI explicitly (never stops an active Colab session)."""
-        self.exit(0)
+        """Exit the TUI explicitly (guarded while a mutating command is in flight)."""
+        self._request_exit(fallback_to_plain=False)
 
     def action_switch_focus(self) -> None:
         """Cycle keyboard focus between input, available commands, and output log."""
@@ -1965,6 +2038,9 @@ def launch_tui(
         no_color=is_no_color_env(env),
     )
     result = tui_app.run()
+    if tui_app.exit_notice:
+        err_stream.write(sanitize_tui_text(tui_app.exit_notice) + "\n")
+        err_stream.flush()
     if tui_app.fallback_to_plain:
         return InteractiveShell(
             auth_mode=auth_mode,

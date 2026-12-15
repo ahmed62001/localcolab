@@ -777,3 +777,165 @@ def test_cli_entry_points_tui_shell_plain_and_non_tty(
     res_plain = runner.invoke(app, ["shell", "--plain"])
     assert res_plain.exit_code == 0
     assert len(shell_calls) == 1
+
+
+def test_tui_quit_requires_confirmation_while_mutating_command_in_flight(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt, adp = _make_runtime(tmp_path)
+    started = threading.Event()
+    release = threading.Event()
+
+    def _blocking_run(argv: list[str]) -> int:
+        if "run" in argv:
+            rt.store.begin_provisioning(
+                _make_record(session_id="sess-in-flight-42", status=SessionStatus.PROVISIONED)
+            )
+            started.set()
+            release.wait(timeout=2.0)
+        return 0
+
+    async def _run_guard() -> None:
+        tui = LocalColabTuiApp(runtime=rt, cli_runner=_blocking_run)
+        async with tui.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.05)
+            tui.execute_command_line("run org/model")
+            await _wait_until(pilot, started.is_set)
+
+            # Ctrl+Q opens confirmation modal naming `run`, session ID, unit warning, and `stop`.
+            await pilot.press("ctrl+q")
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            modal_msg = str(tui.screen.query_one("#confirm-action-message", Static).render())
+            assert "`run`" in modal_msg
+            assert "sess-in-flight-42" in modal_msg
+            assert "compute units" in modal_msg
+            assert "localcolab stop" in modal_msg
+
+            # Cancelling keeps TUI open and does NOT cancel/kill the running worker.
+            await pilot.click("#action-cancel")
+            await pilot.pause(0.05)
+            assert tui.is_running
+            assert "Exit cancelled; `run` is still running" in tui.get_output_text()
+            assert any(t.cmd == "run" for t in tui._active_tasks.values())
+
+            # Confirming `exit` populates `exit_notice` with session ID, unit warning, and remedy.
+            tui.execute_command_line("exit")
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            await pilot.click("#action-confirm")
+            await pilot.pause(0.05)
+            assert tui.exit_notice is not None
+            assert "sess-in-flight-42" in tui.exit_notice
+            assert "compute units" in tui.exit_notice
+            assert "localcolab stop" in tui.exit_notice
+
+    try:
+        asyncio.run(_run_guard())
+    finally:
+        release.set()
+
+    # Worker was never cancelled/killed mid-provision; stop_session was not spuriously called.
+    assert adp.stop_calls == []
+
+    # Also verify in-flight `update` warns about half-updated installation.
+    upd_started = threading.Event()
+    upd_release = threading.Event()
+
+    def _blocking_update(*, out: Any = None, **_kwargs: Any) -> int:
+        _ = out
+        upd_started.set()
+        upd_release.wait(timeout=2.0)
+        return 0
+
+    monkeypatch.setattr("localcolab.tui.run_update", _blocking_update)
+
+    async def _run_update_guard() -> None:
+        tui = LocalColabTuiApp(runtime=rt)
+        async with tui.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.05)
+            tui.execute_command_line("update")
+            await _wait_until(pilot, upd_started.is_set)
+
+            await pilot.press("ctrl+q")
+            await pilot.pause(0.05)
+            assert isinstance(tui.screen, ConfirmActionModal)
+            modal_msg = str(tui.screen.query_one("#confirm-action-message", Static).render())
+            assert "`update`" in modal_msg
+            assert "half-updated" in modal_msg
+            await pilot.click("#action-cancel")
+            await pilot.pause(0.05)
+            assert tui.is_running
+
+    try:
+        asyncio.run(_run_update_guard())
+    finally:
+        upd_release.set()
+
+
+def test_tui_header_refresh_reads_local_state_only_never_polls_colab_or_oauth(
+    tmp_path: Path,
+) -> None:
+    class _StrictLocalOnlyAdapter:
+        def get_auth_summary(self) -> tuple[str, str | None]:
+            return ("oauth2", None)
+
+        def detect_and_verify(self) -> str:
+            raise AssertionError("refresh_status must not call colab CLI")
+
+        def check_auth(self) -> None:
+            raise AssertionError("refresh_status must not trigger OAuth/auth check")
+
+        def login(self) -> str:
+            raise AssertionError("refresh_status must not trigger OAuth login")
+
+        def logout(self) -> str:
+            raise AssertionError("refresh_status must not trigger logout")
+
+        def get_status(self, session_name: str) -> ColabSessionInfo | None:
+            raise AssertionError(f"refresh_status must not poll colab status for {session_name}")
+
+        def provision(self, *_a: Any, **_kw: Any) -> ColabSessionInfo:
+            raise AssertionError("refresh_status must not provision")
+
+        def stop_session(self, *_a: Any, **_kw: Any) -> StopResult:
+            raise AssertionError("refresh_status must not stop")
+
+    rt, _ = _make_runtime(tmp_path)
+    rt.adapter = _StrictLocalOnlyAdapter()  # type: ignore[assignment]
+
+    async def _run() -> None:
+        tui = LocalColabTuiApp(runtime=rt)
+        async with tui.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.05)
+            header = str(tui.query_one("#header-bar", Static).render())
+            assert "Session: none" in header
+
+            # Update local state -> PROVISIONED, refresh_status updates header & banner locally.
+            rt.store.begin_provisioning(
+                _make_record(session_id="sess-local-1", status=SessionStatus.PROVISIONED)
+            )
+            tui.refresh_status()
+            await pilot.pause(0.05)
+            header = str(tui.query_one("#header-bar", Static).render())
+            assert "Session: provisioned" in header
+            assert tui.query_one("#stale-banner", Static).has_class("visible")
+
+            # Update local state -> READY, refresh_status updates Base URL locally.
+            rt.store.clear_active(SessionStatus.STOPPED)
+            rt.store.begin_provisioning(
+                _make_record(
+                    session_id="sess-local-2",
+                    status=SessionStatus.READY,
+                    local_port=19888,
+                    local_pid=os.getpid(),
+                )
+            )
+            tui.refresh_status()
+            await pilot.pause(0.05)
+            header = str(tui.query_one("#header-bar", Static).render())
+            assert "Session: running" in header
+            assert "Base URL: http://127.0.0.1:19888/v1" in header
+            assert not tui.query_one("#stale-banner", Static).has_class("visible")
+
+    asyncio.run(_run())
