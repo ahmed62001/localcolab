@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.pyc
+*$py.class
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+llama_cpp_build.zip
+security_*_report_for_review.md
