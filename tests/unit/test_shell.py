@@ -441,7 +441,9 @@ def test_shell_login_and_logout_dispatch_via_mocked_colab_adapter(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from localcolab.colab_cli import ColabCliAdapter, CommandResult
+    import subprocess
+
+    from localcolab.colab_cli import ColabCliAdapter, CommandResult, SubprocessRunner
 
     fake_bin = tmp_path / "colab"
     fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -488,32 +490,59 @@ def test_shell_login_and_logout_dispatch_via_mocked_colab_adapter(
     )
     assert shell.run() == 0
     assert "Auth: oauth2" in out.getvalue()
-    assert "Authenticated with Google Colab (--auth oauth2)" in out.getvalue()
+    assert "run `logout` first, then `login`" in out.getvalue()
     assert "Signed out of Google Colab" in out.getvalue()
     assert recorded_cmds[0][:5] == [
         str(fake_bin),
         "--auth",
         "oauth2",
         "--no-public-api",
-        "sessions",
+        "usage",
     ]
+    assert "auth" not in recorded_cmds[0][4:]
     assert recorded_cmds[1][:5] == [str(fake_bin), "--auth", "oauth2", "--no-public-api", "logout"]
 
-    # ADC mode dispatches to gcloud application-default login / revoke.
-    adc_cmds: list[list[str]] = []
+    # SubprocessRunner interactive path for `login()` inherits stdin/stdout/stderr (no capture).
+    interactive_calls: list[tuple[list[str], dict[str, Any]]] = []
 
-    class _MockAdcRunner:
+    def _fake_subprocess_run(cmd: list[str], **kwargs: Any) -> Any:
+        interactive_calls.append((cmd, kwargs))
+
+        class _Done:
+            returncode = 0
+
+        return _Done()
+
+    monkeypatch.setattr(subprocess, "run", _fake_subprocess_run)
+    live_runner_adapter = ColabCliAdapter(
+        binary_path=fake_bin,
+        auth_mode=AuthMode.OAUTH2,
+        runner=SubprocessRunner(registry=reg),
+        registry=reg,
+    )
+    login_msg = live_runner_adapter.login()
+    assert "logout" in login_msg
+    assert len(interactive_calls) == 1
+    int_cmd, int_kwargs = interactive_calls[0]
+    assert int_cmd[:5] == [str(fake_bin), "--auth", "oauth2", "--no-public-api", "usage"]
+    assert int_kwargs["shell"] is False
+    assert "capture_output" not in int_kwargs
+    assert "stdin" not in int_kwargs
+    assert "stdout" not in int_kwargs
+    assert "stderr" not in int_kwargs
+
+    # ADC mode invokes zero subprocesses and prints gcloud application-default login guidance.
+    adc_calls: list[Any] = []
+
+    class _NoCallRunner:
         def run(self, args: Any, **kwargs: Any) -> CommandResult:
-            _ = kwargs
-            cmd = list(args)
-            adc_cmds.append(cmd)
-            return CommandResult(args=tuple(cmd), returncode=0, stdout="", stderr="")
+            adc_calls.append((args, kwargs))
+            return CommandResult(args=tuple(args), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr("localcolab.colab_cli.shutil.which", lambda n: "/usr/bin/gcloud")
     adc_adapter = ColabCliAdapter(
         binary_path=fake_bin,
         auth_mode=AuthMode.ADC,
-        runner=_MockAdcRunner(),  # type: ignore[arg-type]
+        runner=_NoCallRunner(),  # type: ignore[arg-type]
         registry=reg,
     )
     rt_adc = CliRuntime(
@@ -534,12 +563,14 @@ def test_shell_login_and_logout_dispatch_via_mocked_colab_adapter(
         is_tty=False,
     )
     assert shell_adc.run() == 0
-    assert "Auth: adc" in out_adc.getvalue()
-    assert adc_cmds[0][:4] == ["/usr/bin/gcloud", "auth", "application-default", "login"]
-    assert adc_cmds[1] == ["/usr/bin/gcloud", "auth", "application-default", "revoke", "--quiet"]
+    assert adc_calls == []
+    adc_text = out_adc.getvalue()
+    assert "Auth: adc" in adc_text
+    assert "gcloud auth application-default login" in adc_text
+    assert "does not switch your `gcloud` ADC account" in adc_text
 
 
-def test_shell_logout_requires_confirmation_with_active_session(tmp_path: Path) -> None:
+def test_shell_logout_refuses_while_session_is_active_until_stop(tmp_path: Path) -> None:
     class _AuthAdapter(_StubAdapter):
         def __init__(self) -> None:
             super().__init__()
@@ -555,36 +586,53 @@ def test_shell_logout_requires_confirmation_with_active_session(tmp_path: Path) 
     rt, _ = _make_runtime(tmp_path)
     auth_adp = _AuthAdapter()
     rt.adapter = auth_adp  # type: ignore[assignment]
-    rt.store.begin_provisioning(_make_record(session_id="sess-active-auth"))
+    rt.store.begin_provisioning(
+        _make_record(session_id="sess-active-auth", status=SessionStatus.PROVISIONED)
+    )
 
-    # Declining confirmation cancels logout.
-    out_cancel = io.StringIO()
-    err_cancel = io.StringIO()
-    shell_cancel = InteractiveShell(
+    out_refused = io.StringIO()
+    err_refused = io.StringIO()
+    shell_refused = InteractiveShell(
         runtime=rt,
-        stdin=io.StringIO("logout\nn\nexit\n"),
-        stdout=out_cancel,
-        stderr=err_cancel,
+        stdin=io.StringIO("logout\nexit\n"),
+        stdout=out_refused,
+        stderr=err_refused,
         is_tty=False,
     )
-    assert shell_cancel.run() == 0
-    assert "Auth: oauth2 (alice@example.com)" in out_cancel.getvalue()
-    assert "sess-active-auth" in err_cancel.getvalue()
-    assert "Logout cancelled." in out_cancel.getvalue()
+    assert shell_refused.run() == 0
+    assert "Auth: oauth2 (alice@example.com)" in out_refused.getvalue()
+    err_text = err_refused.getvalue()
+    assert "sess-active-auth" in err_text
+    assert "runtime proxy tokens" in err_text
+    assert "cannot stop or release" in err_text
+    assert "stop" in err_text
     assert auth_adp.logout_calls == 0
 
-    # Confirming with 'y' proceeds, and '--yes' also proceeds.
-    out_confirm = io.StringIO()
-    shell_confirm = InteractiveShell(
+    # Even `logout --yes` must refuse while session is active.
+    err_yes = io.StringIO()
+    shell_yes = InteractiveShell(
         runtime=rt,
-        stdin=io.StringIO("logout\ny\nlogout --yes\nexit\n"),
-        stdout=out_confirm,
+        stdin=io.StringIO("logout --yes\nexit\n"),
+        stdout=io.StringIO(),
+        stderr=err_yes,
+        is_tty=False,
+    )
+    assert shell_yes.run() == 0
+    assert auth_adp.logout_calls == 0
+
+    # Once active session is cleared (e.g. after stop), logout succeeds.
+    rt.store.clear_active(SessionStatus.STOPPED)
+    out_ok = io.StringIO()
+    shell_ok = InteractiveShell(
+        runtime=rt,
+        stdin=io.StringIO("logout\nexit\n"),
+        stdout=out_ok,
         stderr=io.StringIO(),
         is_tty=False,
     )
-    assert shell_confirm.run() == 0
-    assert auth_adp.logout_calls == 2
-    assert out_confirm.getvalue().count("Signed out.") == 2
+    assert shell_ok.run() == 0
+    assert auth_adp.logout_calls == 1
+    assert "Signed out." in out_ok.getvalue()
 
 
 def test_shell_login_logout_errors_stay_in_shell_and_redact_secrets(tmp_path: Path) -> None:

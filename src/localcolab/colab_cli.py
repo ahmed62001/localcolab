@@ -638,66 +638,18 @@ class ColabCliAdapter:
         return (self._auth_mode.value, None)
 
     def login(self, *, interactive: bool = True, timeout: float = 300.0) -> str:
-        """Start official Google authentication (`oauth2` or `adc`) without exposing tokens."""
+        """Start official Google OAuth2 authentication (`colab usage`) or print ADC guidance."""
         if self._auth_mode == AuthMode.ADC:
-            gcloud_bin = shutil.which("gcloud")
-            if not gcloud_bin:
-                raise ColabAuthError(
-                    summary="`gcloud` was not found on PATH for `--auth adc` login.",
-                    suggested_fix=self.get_auth_guidance(),
-                    runtime_may_be_active=False,
-                )
-            cmd = [
-                gcloud_bin,
-                "auth",
-                "application-default",
-                "login",
+            return (
+                "LocalColab is configured with `--auth adc` (Application Default Credentials).\n"
+                "To sign in or switch Google accounts for ADC, run:\n"
+                "  gcloud auth application-default login "
                 "--scopes=openid,https://www.googleapis.com/auth/cloud-platform,"
                 "https://www.googleapis.com/auth/userinfo.email,"
-                "https://www.googleapis.com/auth/colaboratory",
-            ]
-            if interactive and isinstance(self._runner, SubprocessRunner):
-                try:
-                    rc = self._runner.run_interactive(cmd, timeout=timeout)
-                except TimeoutError as exc:
-                    raise ColabAuthError(
-                        summary="Timed out waiting for `gcloud auth application-default login`.",
-                        cause=self._redact(str(exc)),
-                        suggested_fix=self.get_auth_guidance(),
-                        runtime_may_be_active=False,
-                    ) from exc
-                if rc != 0:
-                    raise ColabAuthError(
-                        summary=f"`gcloud auth application-default login` exited with code {rc}.",
-                        suggested_fix=self.get_auth_guidance(),
-                        runtime_may_be_active=False,
-                    )
-            else:
-                try:
-                    result = self._runner.run(cmd, timeout=timeout)
-                except TimeoutError as exc:
-                    raise ColabAuthError(
-                        summary="Timed out waiting for `gcloud auth application-default login`.",
-                        cause=self._redact(str(exc)),
-                        suggested_fix=self.get_auth_guidance(),
-                        runtime_may_be_active=False,
-                    ) from exc
-                if result.returncode != 0:
-                    combined = "\n".join(
-                        part for part in (result.stdout.strip(), result.stderr.strip()) if part
-                    )
-                    raise ColabAuthError(
-                        summary=(
-                            "`gcloud auth application-default login` failed with exit code "
-                            f"{result.returncode}."
-                        ),
-                        cause=self._redact(combined) or None,
-                        suggested_fix=self.get_auth_guidance(),
-                        runtime_may_be_active=False,
-                    )
-            return "Authenticated via Google Application Default Credentials (--auth adc)."
+                "https://www.googleapis.com/auth/colaboratory"
+            )
 
-        cmd = self._build_command("sessions")
+        cmd = self._build_command("usage")
         if interactive and isinstance(self._runner, SubprocessRunner):
             try:
                 rc = self._runner.run_interactive(cmd, timeout=timeout)
@@ -725,47 +677,27 @@ class ColabCliAdapter:
                     runtime_may_be_active=False,
                 ) from exc
             if result.returncode != 0:
-                raise self._classify_error(result, operation="sessions")
+                raise self._classify_error(result, operation="usage")
 
         return (
-            "Authenticated with Google Colab (--auth oauth2). Credentials stay in your OS keyring "
-            "(run `logout` first if you need to switch Google accounts)."
+            "Google Colab OAuth2 credentials are present in your OS keyring.\n"
+            "Note: If you were already signed in, `colab usage` does not switch accounts; "
+            "run `logout` first, then `login` to sign in with another Google account."
         )
 
     def logout(self, *, timeout: float = 30.0) -> str:
-        """Sign out the current Google account via the official CLI mechanism."""
+        """Sign out local OAuth2 credentials via `colab logout`, or print ADC guidance."""
         if self._auth_mode == AuthMode.ADC:
-            gcloud_bin = shutil.which("gcloud")
-            if not gcloud_bin:
-                raise ColabAuthError(
-                    summary="`gcloud` was not found on PATH for `--auth adc` sign-out.",
-                    suggested_fix="Run `gcloud auth application-default revoke` manually.",
-                    runtime_may_be_active=False,
-                )
-            cmd = [gcloud_bin, "auth", "application-default", "revoke", "--quiet"]
-            try:
-                result = self._runner.run(cmd, timeout=timeout)
-            except TimeoutError as exc:
-                raise ColabAuthError(
-                    summary="Timed out revoking Google Application Default Credentials.",
-                    cause=self._redact(str(exc)),
-                    suggested_fix="Run `gcloud auth application-default revoke` manually.",
-                    runtime_may_be_active=False,
-                ) from exc
-            if result.returncode != 0:
-                combined = "\n".join(
-                    part for part in (result.stdout.strip(), result.stderr.strip()) if part
-                )
-                raise ColabAuthError(
-                    summary=(
-                        "`gcloud auth application-default revoke` failed with exit code "
-                        f"{result.returncode}."
-                    ),
-                    cause=self._redact(combined) or None,
-                    suggested_fix="Run `gcloud auth application-default revoke` manually.",
-                    runtime_may_be_active=False,
-                )
-            return "Signed out of Google Application Default Credentials (--auth adc)."
+            return (
+                "LocalColab is configured with `--auth adc`; `colab logout` only clears "
+                "`oauth2` credentials and does not switch your `gcloud` ADC account.\n"
+                "To switch or revoke Application Default Credentials, run:\n"
+                "  gcloud auth application-default login "
+                "--scopes=openid,https://www.googleapis.com/auth/cloud-platform,"
+                "https://www.googleapis.com/auth/userinfo.email,"
+                "https://www.googleapis.com/auth/colaboratory\n"
+                "  gcloud auth application-default revoke"
+            )
 
         cmd = self._build_command("logout")
         try:

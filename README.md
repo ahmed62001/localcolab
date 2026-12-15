@@ -118,8 +118,8 @@ localcolab [--version] [--verbose | --debug] [--auth oauth2|adc] [--colab-config
 Running `localcolab` with no subcommand in an interactive terminal (or running `localcolab shell` explicitly) opens a simple REPL shell (`localcolab> `) with in-memory-only command history:
 
 - Shows the LocalColab version, configured auth mode (and safe account identifier if exposed), and current session status (warning if a stale/`provisioned` session may still hold a Colab runtime, with `status`/`stop` remedy).
-- Supports `help`, `login`, `logout [--yes]`, `status`, `run <model> [opts]`, `logs [--follow]`, `chat [message]`, `restart`, `stop`, `cache ...`, `doctor`, `update`, `clear`, and `exit`/`quit`.
-- `login` / `logout` delegate exclusively to the official `google-colab-cli` (`oauth2` OS keyring) or `gcloud` (`adc`) flows without printing, storing, or logging credentials; if a session is active, `logout` warns and asks for explicit confirmation.
+- Supports `help`, `login`, `logout`, `status`, `run <model> [opts]`, `logs [--follow]`, `chat [message]`, `restart`, `stop`, `cache ...`, `doctor`, `update`, `clear`, and `exit`/`quit`.
+- `login` runs `colab usage` interactively (inheriting stdin/stdout/stderr so OAuth URL + code paste work without capturing/logging tokens; run `logout` first to switch Google accounts), and `logout` runs `colab logout` while refusing if a session is active/provisioned until `stop` (since clearing cached runtime proxy tokens prevents releasing a running Colab runtime). Under `--auth adc`, `login`/`logout` print `gcloud auth application-default login` guidance rather than invoking `colab auth` or `colab logout`.
 - `Ctrl+C` at the prompt re-prompts; `Ctrl+C` during `logs --follow` returns to the prompt; exiting the shell never stops an active Colab session.
 - Non-TTY invocations with no subcommand print help and exit `0`.
 

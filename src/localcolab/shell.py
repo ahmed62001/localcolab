@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 _SUPPORTED_COMMANDS_HELP = """Available commands:
   help                  Show this command summary
-  login                 Start official Google Colab authentication in browser
-  logout [--yes]        Sign out the current Google account via official CLI
+  login                 Start official Google Colab OAuth2 sign-in (`colab usage`)
+  logout                Sign out local OAuth2 credentials (`colab logout`)
   status                Inspect current LocalColab and Colab session status
   run <model> [opts]    Provision a Colab GPU runtime and start the local gateway
   logs [opts]           Show logs (use `logs --follow`; Ctrl+C returns to shell)
@@ -297,31 +297,13 @@ class InteractiveShell:
             stderr=self._stderr,
         )
 
-    def _prompt_confirm(self, prompt_text: str) -> bool:
-        if self._readline is not None:
-            try:
-                answer = input(prompt_text)
-            except EOFError:
-                self._stdout.write("\n")
-                self._stdout.flush()
-                return False
-        else:
-            self._stdout.write(prompt_text)
-            self._stdout.flush()
-            raw = self._stdin.readline()
-            if raw == "":
-                self._stdout.write("\n")
-                self._stdout.flush()
-                return False
-            answer = raw
-        return answer.strip().lower() in {"y", "yes"}
-
     def _handle_login(self, args: list[str]) -> int:
         if args:
             if args in (["--help"], ["-h"]):
                 self._write_out(
                     "Usage: login\n"
-                    "Start official Google Colab authentication (`--auth oauth2` or `adc`)."
+                    "Start official Google Colab OAuth2 login (`colab usage`) or "
+                    "print ADC guidance."
                 )
                 return 0
             raise LocalColabError(
@@ -338,42 +320,50 @@ class InteractiveShell:
                 summary="Configured adapter does not support interactive login.",
                 suggested_fix=runtime.adapter.get_auth_guidance()
                 if hasattr(runtime.adapter, "get_auth_guidance")
-                else "Run `colab sessions` to authenticate.",
+                else "Run `colab usage` to authenticate.",
             )
         message = str(login_fn())
         self._write_out(message)
         return 0
 
     def _handle_logout(self, args: list[str]) -> int:
-        confirmed_flag = False
-        for arg in args:
-            if arg in {"--help", "-h"}:
+        if args:
+            if args in (["--help"], ["-h"]):
                 self._write_out(
-                    "Usage: logout [--yes|-y]\n"
-                    "Sign out the current Google account via the official CLI."
+                    "Usage: logout\n"
+                    "Sign out local OAuth2 credentials (`colab logout`). "
+                    "Refused while a Colab session is active."
                 )
                 return 0
-            if arg in {"--yes", "-y"}:
-                confirmed_flag = True
-                continue
             raise LocalColabError(
                 category=ErrorCategory.INVALID_INPUT,
-                summary=f"Unknown option for `logout`: '{arg}'",
-                suggested_fix="Run `logout` or `logout --yes`.",
+                summary=f"Unexpected argument(s) for `logout`: {' '.join(args)}",
+                suggested_fix=(
+                    "Run `logout` with no arguments (after `stop` if a session is active)."
+                ),
                 exit_code=2,
             )
 
         runtime = self._get_runtime()
         active = runtime.store.get_active()
         if active is not None:
-            self._write_err(
-                f"Warning: Active Colab session '{active.session_id}' "
-                f"({active.colab_session_name}, status={active.status.value}) is recorded. "
-                "Signing out may affect the active session or subsequent CLI operations."
+            raise LocalColabError(
+                category=ErrorCategory.SESSION_CONFLICT,
+                summary=(
+                    f"Cannot `logout` while session '{active.session_id}' "
+                    f"({active.colab_session_name}, status={active.status.value}) is active."
+                ),
+                cause=(
+                    "`colab logout` clears cached local runtime proxy tokens, and a signed-out "
+                    "CLI cannot stop or release the running Colab runtime (which would keep "
+                    "consuming compute units)."
+                ),
+                suggested_fix=(
+                    "Run `status` to inspect or `stop` to release the Colab runtime first, "
+                    "then run `logout`."
+                ),
+                runtime_may_be_active=True,
             )
-            if not confirmed_flag and not self._prompt_confirm("Continue with logout? [y/N]: "):
-                self._write_out("Logout cancelled.")
-                return 0
 
         logout_fn = getattr(runtime.adapter, "logout", None)
         if not callable(logout_fn):
