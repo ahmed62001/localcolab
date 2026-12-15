@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
@@ -299,6 +300,32 @@ class ColabCliAdapter:
         secrets = self._registry.values() if self._registry is not None else ()
         return _redact_env_flags_in_command_text(redact_secrets(text, extra_secrets=secrets))
 
+    @staticmethod
+    def _is_executable_file(path: Path) -> bool:
+        return path.is_file() and os.access(path, os.X_OK)
+
+    @staticmethod
+    def _fallback_binary_candidates() -> list[Path]:
+        candidates: list[Path] = []
+        seen_dirs: set[Path] = set()
+
+        def _add_dir(directory: Path) -> None:
+            if directory not in seen_dirs:
+                seen_dirs.add(directory)
+                candidates.append(directory / "colab")
+
+        if sys.executable:
+            _add_dir(Path(sys.executable).parent)
+
+        argv0 = sys.argv[0] if sys.argv else ""
+        if argv0 and argv0 not in {"-c", "-m"}:
+            argv0_path = Path(argv0)
+            if os.sep in argv0 or (os.altsep is not None and os.altsep in argv0):
+                _add_dir(argv0_path.parent)
+                _add_dir(argv0_path.resolve().parent)
+
+        return candidates
+
     def _resolve_binary(self) -> str:
         if self._binary_path is not None:
             if not self._binary_path.exists() or self._binary_path.is_dir():
@@ -309,9 +336,14 @@ class ColabCliAdapter:
             return str(self._binary_path)
 
         resolved = shutil.which("colab")
-        if resolved is None:
-            raise ColabCliMissingError()
-        return resolved
+        if resolved is not None:
+            return resolved
+
+        for candidate in self._fallback_binary_candidates():
+            if self._is_executable_file(candidate):
+                return str(candidate)
+
+        raise ColabCliMissingError()
 
     def _global_options(self) -> list[str]:
         opts: list[str] = ["--auth", self._auth_mode.value]

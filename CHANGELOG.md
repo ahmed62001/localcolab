@@ -5,6 +5,14 @@ All notable changes to LocalColab will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-15
+
+### Fixed
+
+- **Isolated tool-environment `colab` CLI discovery (`colab_cli_missing`):**
+  - Updated `ColabCliAdapter._resolve_binary()` in `src/localcolab/colab_cli.py` to fall back to checking for an executable `colab` binary next to `sys.executable` and next to the running `localcolab` entry point when `colab` is not on `PATH` (as occurs with `uv tool install` and `pipx install` isolated virtual environments).
+  - Updated `install.sh` to verify `colab` resolves on `PATH` or beside the installed `localcolab` binary after installation.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added

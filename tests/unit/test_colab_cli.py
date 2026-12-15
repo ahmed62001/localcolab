@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -72,11 +74,138 @@ def _make_binary(tmp_path: Path) -> Path:
     return binary
 
 
-def test_missing_binary_from_path(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_binary_from_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     monkeypatch.setattr("shutil.which", lambda _: None)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "empty_venv" / "bin" / "python"))
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "empty_bin" / "localcolab")])
     adapter = ColabCliAdapter(runner=FakeRunner())
     with pytest.raises(ColabCliMissingError):
         adapter.detect_and_verify()
+
+
+def test_resolve_binary_from_path_hit(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    path_bin = tmp_path / "path_bin"
+    path_bin.mkdir(parents=True, exist_ok=True)
+    path_colab = _make_binary(path_bin)
+    path_colab.chmod(0o755)
+    monkeypatch.setattr("shutil.which", lambda name: str(path_colab) if name == "colab" else None)
+
+    runner = FakeRunner([CommandResult((str(path_colab), "version"), 0, "Version: 0.8.1\n", "")])
+    adapter = ColabCliAdapter(min_version="0.8.1", runner=runner)
+    assert adapter.detect_and_verify() == "0.8.1"
+    assert runner.calls[0]["args"] == [str(path_colab), "version"]
+
+
+def test_resolve_binary_sibling_of_interpreter_with_empty_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    venv_bin = tmp_path / "tool_venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    fake_python = venv_bin / "python"
+    fake_python.write_text("", encoding="utf-8")
+    sibling_colab = venv_bin / "colab"
+    sibling_colab.write_text("#!/bin/sh\n", encoding="utf-8")
+    sibling_colab.chmod(0o755)
+
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(sys, "executable", str(fake_python))
+    monkeypatch.setattr(sys, "argv", ["localcolab"])
+
+    runner = FakeRunner([CommandResult((str(sibling_colab), "version"), 0, "Version: 0.8.1\n", "")])
+    adapter = ColabCliAdapter(min_version="0.8.1", runner=runner)
+    assert adapter.detect_and_verify() == "0.8.1"
+    assert runner.calls[0]["args"] == [str(sibling_colab), "version"]
+
+
+def test_resolve_binary_sibling_of_entrypoint_when_different(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    other_bin = tmp_path / "other_python" / "bin"
+    other_bin.mkdir(parents=True)
+    fake_python = other_bin / "python"
+    fake_python.write_text("", encoding="utf-8")
+
+    venv_bin = tmp_path / "tool_venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    real_entrypoint = venv_bin / "localcolab"
+    real_entrypoint.write_text("#!/bin/sh\n", encoding="utf-8")
+    real_entrypoint.chmod(0o755)
+    sibling_colab = venv_bin / "colab"
+    sibling_colab.write_text("#!/bin/sh\n", encoding="utf-8")
+    sibling_colab.chmod(0o755)
+
+    user_bin = tmp_path / "user_bin"
+    user_bin.mkdir()
+    symlink_entrypoint = user_bin / "localcolab"
+    os.symlink(real_entrypoint, symlink_entrypoint)
+
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(sys, "executable", str(fake_python))
+    monkeypatch.setattr(sys, "argv", [str(symlink_entrypoint)])
+
+    runner = FakeRunner([CommandResult((str(sibling_colab), "version"), 0, "Version: 0.8.1\n", "")])
+    adapter = ColabCliAdapter(min_version="0.8.1", runner=runner)
+    assert adapter.detect_and_verify() == "0.8.1"
+    assert runner.calls[0]["args"] == [str(sibling_colab), "version"]
+
+
+def test_resolve_binary_ignores_non_executable_sibling(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    venv_bin = tmp_path / "tool_venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    fake_python = venv_bin / "python"
+    fake_python.write_text("", encoding="utf-8")
+    non_exec_colab = venv_bin / "colab"
+    non_exec_colab.write_text("#!/bin/sh\n", encoding="utf-8")
+    non_exec_colab.chmod(0o644)
+
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(sys, "executable", str(fake_python))
+    monkeypatch.setattr(sys, "argv", [str(venv_bin / "localcolab")])
+
+    adapter = ColabCliAdapter(runner=FakeRunner())
+    with pytest.raises(ColabCliMissingError):
+        adapter.detect_and_verify()
+
+
+def test_isolated_tool_venv_layout_integration(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Simulate uv/pipx isolated tool venv where only localcolab is symlinked onto PATH."""
+    tool_venv_bin = tmp_path / "uv_tools" / "localcolab" / "bin"
+    tool_venv_bin.mkdir(parents=True)
+    venv_python = tool_venv_bin / "python"
+    venv_python.write_text("", encoding="utf-8")
+    venv_localcolab = tool_venv_bin / "localcolab"
+    venv_localcolab.write_text("#!/bin/sh\n", encoding="utf-8")
+    venv_localcolab.chmod(0o755)
+    venv_colab = tool_venv_bin / "colab"
+    venv_colab.write_text("#!/bin/sh\necho 'Version: 0.8.1'\n", encoding="utf-8")
+    venv_colab.chmod(0o755)
+
+    user_bin = tmp_path / "local_bin"
+    user_bin.mkdir()
+    exposed_localcolab = user_bin / "localcolab"
+    os.symlink(venv_localcolab, exposed_localcolab)
+
+    # PATH contains user_bin (with only `localcolab`), NOT tool_venv_bin (where `colab` lives).
+    monkeypatch.setenv("PATH", str(user_bin))
+    monkeypatch.setattr(sys, "executable", str(venv_python))
+    monkeypatch.setattr(sys, "argv", [str(exposed_localcolab)])
+
+    adapter = ColabCliAdapter(min_version="0.8.1")
+    assert adapter.detect_and_verify() == "0.8.1"
 
 
 def test_missing_explicit_binary_path(tmp_path: Path) -> None:

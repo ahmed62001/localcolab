@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LOCALCOLAB_INSTALLER_VERSION="1.0.0"
+LOCALCOLAB_INSTALLER_VERSION="1.0.1"
 
 METHOD="auto"
 SOURCE_SPEC=""
@@ -283,6 +283,22 @@ fi
 
 INSTALLED_VERSION="$("${LOCALCOLAB_BIN}" --version)" || fail_with_manual "Failed to run '${LOCALCOLAB_BIN} --version'."
 log_step "Verified: ${INSTALLED_VERSION} (${LOCALCOLAB_BIN})"
+
+RESOLVED_COLAB=""
+if command -v colab >/dev/null 2>&1; then
+  RESOLVED_COLAB="$(command -v colab)"
+else
+  LOCALCOLAB_REAL_DIR="$(dirname "$(readlink -f "${LOCALCOLAB_BIN}" 2>/dev/null || printf '%s' "${LOCALCOLAB_BIN}")")"
+  if [[ -x "${LOCALCOLAB_REAL_DIR}/colab" ]]; then
+    RESOLVED_COLAB="${LOCALCOLAB_REAL_DIR}/colab"
+  fi
+fi
+if [[ -n "${RESOLVED_COLAB}" ]]; then
+  log_step "Verified google-colab-cli: ${RESOLVED_COLAB}"
+else
+  log_step "WARNING: 'colab' (google-colab-cli) was not found on PATH or beside '${LOCALCOLAB_BIN}'."
+  log_step "If 'localcolab run' reports colab_cli_missing, reinstall with: ${SELECTED_METHOD} install --force localcolab"
+fi
 
 BIN_DIR="$(dirname "${LOCALCOLAB_BIN}")"
 if ! command -v localcolab >/dev/null 2>&1; then
