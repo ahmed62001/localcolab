@@ -93,7 +93,150 @@ def _line_looks_sensitive(line: str) -> bool:
         or "--api-key" in lower
         or "bearer " in lower
         or "authorization" in lower
+        or "ya29." in lower
+        or "gho_" in lower
+        or "ghp_" in lower
+        or "code=" in lower
     )
+
+
+def resolve_auth_summary(
+    runtime: CliRuntime | None,
+    default_auth_mode: AuthMode,
+    *,
+    extra_secrets: tuple[str, ...] = (),
+) -> tuple[str, str | None]:
+    """Return `(safe_mode, optional_safe_account)` without exposing secrets."""
+    mode = default_auth_mode.value
+    account: str | None = None
+    if runtime is not None:
+        try:
+            getter = getattr(runtime.adapter, "get_auth_summary", None)
+            if callable(getter):
+                raw_mode, raw_account = getter()
+                if isinstance(raw_mode, str) and raw_mode.strip():
+                    mode = raw_mode.strip()
+                if isinstance(raw_account, str) and raw_account.strip():
+                    account = raw_account.strip()
+        except Exception:
+            pass
+    safe_mode = sanitize_control_chars(mode)
+    if account:
+        safe_acct = sanitize_control_chars(redact_secrets(account, extra_secrets=extra_secrets))
+        return (safe_mode, safe_acct)
+    return (safe_mode, None)
+
+
+def execute_chat_command(
+    runtime: CliRuntime,
+    args: list[str],
+    *,
+    http_open: Callable[..., Any] | None = None,
+) -> str:
+    """Execute a `chat` command against the active local loopback gateway."""
+    import os
+
+    opener = http_open or urllib.request.urlopen
+    api_key: str | None = None
+    message_parts: list[str] = []
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok == "--api-key":
+            if idx + 1 >= len(args):
+                raise LocalColabError(
+                    category=ErrorCategory.INVALID_INPUT,
+                    summary="Missing value for `--api-key`.",
+                    suggested_fix="Pass `chat --api-key <KEY> [message]`.",
+                    exit_code=2,
+                )
+            api_key = args[idx + 1]
+            runtime.registry.register(api_key)
+            idx += 2
+            continue
+        if tok.startswith("--api-key="):
+            api_key = tok.split("=", 1)[1]
+            runtime.registry.register(api_key)
+            idx += 1
+            continue
+        message_parts.append(tok)
+        idx += 1
+
+    record = runtime.store.get_active()
+    if record is None:
+        raise InvalidStateError(
+            summary="No active LocalColab session is running.",
+            suggested_fix="Start a session first with `run <model>`, then retry `chat`.",
+        )
+    if record.status != SessionStatus.READY:
+        raise InvalidStateError(
+            summary=(
+                f"Active session '{record.colab_session_name}' is not ready "
+                f"(status={record.status.value})."
+            ),
+            suggested_fix="Run `status` to inspect or `stop` to release the runtime.",
+        )
+
+    if not api_key:
+        env_key = os.environ.get("LOCALCOLAB_API_KEY", "").strip()
+        if env_key:
+            api_key = env_key
+            runtime.registry.register(api_key)
+    if not api_key:
+        raise InvalidStateError(
+            summary="No session API key provided for `chat`.",
+            suggested_fix=(
+                "Pass `chat --api-key <API_KEY> [message]` or export `LOCALCOLAB_API_KEY`."
+            ),
+        )
+
+    prompt_text = " ".join(message_parts).strip() or "Hello! Reply with one short sentence."
+    model_id = record.repo_id or record.model_input
+    url = f"http://127.0.0.1:{record.local_port}/v1/chat/completions"
+    payload = json.dumps(
+        {
+            "model": model_id,
+            "messages": [{"role": "user", "content": prompt_text}],
+            "max_tokens": 128,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
+    )
+    try:
+        with opener(req, timeout=30.0) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
+        raise LocalColabError(
+            category=ErrorCategory.API_TEST_FAILURE,
+            summary=f"Gateway chat request failed with HTTP {exc.code}.",
+            cause=redact_secrets(body, extra_secrets=runtime.registry.values()) or str(exc),
+            suggested_fix=("Verify the session API key and run `status` to check gateway health."),
+            runtime_may_be_active=True,
+        ) from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise LocalColabError(
+            category=ErrorCategory.API_TEST_FAILURE,
+            summary=f"Could not reach local gateway at {url}.",
+            cause=redact_secrets(str(exc), extra_secrets=runtime.registry.values()),
+            suggested_fix="Run `status` to verify the gateway is running on this port.",
+            runtime_may_be_active=True,
+        ) from exc
+
+    data = json.loads(raw.decode("utf-8"))
+    choices = data.get("choices") or []
+    content = ""
+    if choices and isinstance(choices[0], dict):
+        msg = choices[0].get("message") or {}
+        content = str(msg.get("content", ""))
+    return content.strip() or "(empty response)"
 
 
 def _default_cli_invoker(
@@ -224,25 +367,19 @@ class InteractiveShell:
         return args
 
     def _format_auth_banner_line(self) -> str:
-        mode = self._auth_mode.value
-        account: str | None = None
+        runtime: CliRuntime | None = None
         try:
-            adapter = self._get_runtime().adapter
-            getter = getattr(adapter, "get_auth_summary", None)
-            if callable(getter):
-                raw_mode, raw_account = getter()
-                if isinstance(raw_mode, str) and raw_mode.strip():
-                    mode = raw_mode.strip()
-                if isinstance(raw_account, str) and raw_account.strip():
-                    account = raw_account.strip()
+            runtime = self._get_runtime()
         except Exception:
-            pass
+            runtime = None
+        mode, account = resolve_auth_summary(
+            runtime,
+            self._auth_mode,
+            extra_secrets=self._extra_secrets(),
+        )
         if account:
-            safe_acct = sanitize_control_chars(
-                redact_secrets(account, extra_secrets=self._extra_secrets())
-            )
-            return f"Auth: {sanitize_control_chars(mode)} ({safe_acct})"
-        return f"Auth: {sanitize_control_chars(mode)}"
+            return f"Auth: {mode} ({account})"
+        return f"Auth: {mode}"
 
     def render_banner(self) -> None:
         """Print startup version, auth summary, active session summary/warning, and shell hint."""
@@ -377,111 +514,9 @@ class InteractiveShell:
         return 0
 
     def _handle_chat(self, args: list[str]) -> int:
-        import os
-
         runtime = self._get_runtime()
-        api_key: str | None = None
-        message_parts: list[str] = []
-        idx = 0
-        while idx < len(args):
-            tok = args[idx]
-            if tok == "--api-key":
-                if idx + 1 >= len(args):
-                    raise LocalColabError(
-                        category=ErrorCategory.INVALID_INPUT,
-                        summary="Missing value for `--api-key`.",
-                        suggested_fix="Pass `chat --api-key <KEY> [message]`.",
-                        exit_code=2,
-                    )
-                api_key = args[idx + 1]
-                runtime.registry.register(api_key)
-                idx += 2
-                continue
-            if tok.startswith("--api-key="):
-                api_key = tok.split("=", 1)[1]
-                runtime.registry.register(api_key)
-                idx += 1
-                continue
-            message_parts.append(tok)
-            idx += 1
-
-        record = runtime.store.get_active()
-        if record is None:
-            raise InvalidStateError(
-                summary="No active LocalColab session is running.",
-                suggested_fix="Start a session first with `run <model>`, then retry `chat`.",
-            )
-        if record.status != SessionStatus.READY:
-            raise InvalidStateError(
-                summary=(
-                    f"Active session '{record.colab_session_name}' is not ready "
-                    f"(status={record.status.value})."
-                ),
-                suggested_fix="Run `status` to inspect or `stop` to release the runtime.",
-            )
-
-        if not api_key:
-            env_key = os.environ.get("LOCALCOLAB_API_KEY", "").strip()
-            if env_key:
-                api_key = env_key
-                runtime.registry.register(api_key)
-        if not api_key:
-            raise InvalidStateError(
-                summary="No session API key provided for `chat`.",
-                suggested_fix=(
-                    "Pass `chat --api-key <API_KEY> [message]` or export `LOCALCOLAB_API_KEY`."
-                ),
-            )
-
-        prompt_text = " ".join(message_parts).strip() or "Hello! Reply with one short sentence."
-        model_id = record.repo_id or record.model_input
-        url = f"http://127.0.0.1:{record.local_port}/v1/chat/completions"
-        payload = json.dumps(
-            {
-                "model": model_id,
-                "messages": [{"role": "user", "content": prompt_text}],
-                "max_tokens": 128,
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-        )
-        try:
-            with self._http_open(req, timeout=30.0) as resp:
-                raw = resp.read()
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
-            raise LocalColabError(
-                category=ErrorCategory.API_TEST_FAILURE,
-                summary=f"Gateway chat request failed with HTTP {exc.code}.",
-                cause=redact_secrets(body, extra_secrets=runtime.registry.values()) or str(exc),
-                suggested_fix=(
-                    "Verify the session API key and run `status` to check gateway health."
-                ),
-                runtime_may_be_active=True,
-            ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise LocalColabError(
-                category=ErrorCategory.API_TEST_FAILURE,
-                summary=f"Could not reach local gateway at {url}.",
-                cause=redact_secrets(str(exc), extra_secrets=runtime.registry.values()),
-                suggested_fix="Run `status` to verify the gateway is running on this port.",
-                runtime_may_be_active=True,
-            ) from exc
-
-        data = json.loads(raw.decode("utf-8"))
-        choices = data.get("choices") or []
-        content = ""
-        if choices and isinstance(choices[0], dict):
-            msg = choices[0].get("message") or {}
-            content = str(msg.get("content", ""))
-        self._write_out(content.strip() or "(empty response)")
+        reply = execute_chat_command(runtime, args, http_open=self._http_open)
+        self._write_out(reply)
         return 0
 
     def _warn_if_run_left_active_session(self) -> None:

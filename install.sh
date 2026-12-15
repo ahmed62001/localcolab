@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LOCALCOLAB_INSTALLER_VERSION="1.2.1"
+LOCALCOLAB_INSTALLER_VERSION="1.3.0"
 
 METHOD="auto"
 SOURCE_SPEC=""

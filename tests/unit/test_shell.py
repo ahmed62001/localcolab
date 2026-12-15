@@ -124,11 +124,16 @@ def test_non_tty_no_args_prints_help_and_exits_zero() -> None:
     assert "shell" in res.stdout
 
 
-def test_tty_no_args_and_shell_subcommand_carry_global_options(
+def test_tty_no_args_opens_tui_and_shell_subcommand_carries_global_options(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    tui_calls: list[dict[str, Any]] = []
     captured: list[dict[str, Any]] = []
+
+    def _fake_launch_tui(**kwargs: Any) -> int:
+        tui_calls.append(kwargs)
+        return 0
 
     class _FakeShell:
         def __init__(self, **kwargs: Any) -> None:
@@ -137,6 +142,7 @@ def test_tty_no_args_and_shell_subcommand_carry_global_options(
         def run(self) -> int:
             return 0
 
+    monkeypatch.setattr("localcolab.tui.launch_tui", _fake_launch_tui)
     monkeypatch.setattr("localcolab.shell.InteractiveShell", _FakeShell)
     monkeypatch.setattr("localcolab.cli._is_interactive_tty", lambda: True)
 
@@ -148,10 +154,16 @@ def test_tty_no_args_and_shell_subcommand_carry_global_options(
     res2 = runner.invoke(app, ["--auth", "adc", "shell"])
     assert res2.exit_code == 0
 
+    res3 = runner.invoke(app, ["--auth", "adc", "shell", "--plain"])
+    assert res3.exit_code == 0
+
+    assert len(tui_calls) == 1
+    assert tui_calls[0]["auth_mode"] == AuthMode.ADC
+    assert tui_calls[0]["verbose"] is True
+    assert tui_calls[0]["colab_config"] == cfg_path
+
     assert len(captured) == 2
     assert captured[0]["auth_mode"] == AuthMode.ADC
-    assert captured[0]["verbose"] is True
-    assert captured[0]["colab_config"] == cfg_path
     assert captured[1]["auth_mode"] == AuthMode.ADC
 
 

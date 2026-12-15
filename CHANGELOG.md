@@ -5,6 +5,19 @@ All notable changes to LocalColab will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-16
+
+### Added
+
+- **Full-screen Textual TUI (`src/localcolab/tui.py`):**
+  - Replaced the default interactive TTY experience (`localcolab` with no subcommand, or `localcolab tui`) with a Textual TUI (`LocalColabTuiApp`) backed by the new `textual` runtime dependency (`>=8.0.0,<9.0.0`).
+  - Live header bar showing LocalColab version, configured auth mode/safe account summary, and live session status (`none` / `provisioned` / `running`, model, GPU, and `Base URL` when ready), plus an in-TUI warning banner with `status`/`stop` remedy when a stale or `provisioned` session exists.
+  - Always-visible `"Available commands"` left panel listing all 14 commands (`help`, `login`, `logout`, `status`, `run <model> [opts]`, `logs [opts]`, `chat [message]`, `restart`, `stop`, `cache <subcommand>`, `doctor`, `update`, `clear`, `exit | quit`) with mouse/keyboard selection that executes direct commands (`status`, `doctor`, `login`, `logout`, `restart`, `update`), prompts confirmation for `stop`, opens `F1` help, or pre-fills the input line for commands taking arguments (`run`, `logs`, `chat`, `cache`).
+  - Scrollable output/log area rendering command results, errors, and non-ANSI v1.2.0 staged run progress (`StageProgressReporter`) with live elapsed time, plus an input bar with in-memory-only command history (never persisted to disk and never storing secrets) and command-name completion.
+  - Footer key bindings (`Ctrl+C` interrupt running command without stopping Colab, `Ctrl+Q` quit TUI without stopping Colab, `Tab` switch panel focus, `F1` help overlay).
+  - Clean `App.suspend()` around official `colab usage` OAuth2 `login`, `logout` refusal while a session is active/provisioned until `stop`, and small-terminal fallback (`< 80x20`) offering the plain shell (`localcolab shell --plain`).
+  - Kept `localcolab shell` / `localcolab shell --plain` as the plain line-oriented fallback and preserved all existing one-shot CLI commands and non-TTY help behavior.
+
 ## [1.2.1] - 2026-12-16
 
 ### Added & Fixed

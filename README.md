@@ -107,21 +107,29 @@ localcolab --help
 
 ### Global Options
 
-Global options are passed before the subcommand (or before entering the interactive shell):
+Global options are passed before the subcommand (or before entering the interactive TUI or shell):
 
 ```bash
 localcolab [--version] [--verbose | --debug] [--auth oauth2|adc] [--colab-config PATH] [command]
 ```
 
-### Interactive Shell (`localcolab` / `localcolab shell`)
+### Interactive TUI (`localcolab` / `localcolab tui`)
 
-Running `localcolab` with no subcommand in an interactive terminal (or running `localcolab shell` explicitly) opens a simple REPL shell (`localcolab> `) with in-memory-only command history:
+Running `localcolab` with no subcommand in an interactive terminal (or running `localcolab tui` explicitly) opens the full-screen Textual TUI:
 
-- Shows the LocalColab version, configured auth mode (and safe account identifier if exposed), and current session status (warning if a stale/`provisioned` session may still hold a Colab runtime, with `status`/`stop` remedy).
-- Supports `help`, `login`, `logout`, `status`, `run <model> [opts]`, `logs [--follow]`, `chat [message]`, `restart`, `stop`, `cache ...`, `doctor`, `update`, `clear`, and `exit`/`quit`.
-- `login` runs `colab usage` interactively (inheriting stdin/stdout/stderr so OAuth URL + code paste work without capturing/logging tokens; run `logout` first to switch Google accounts), and `logout` runs `colab logout` while refusing if a session is active/provisioned until `stop` (since clearing cached runtime proxy tokens prevents releasing a running Colab runtime). Under `--auth adc`, `login`/`logout` print `gcloud auth application-default login` guidance rather than invoking `colab auth` or `colab logout`.
-- `Ctrl+C` at the prompt re-prompts; `Ctrl+C` during `logs --follow` returns to the prompt; exiting the shell never stops an active Colab session.
-- Non-TTY invocations with no subcommand print help and exit `0`.
+- **Live header bar & stale-session banner:** Displays the LocalColab version, configured auth mode (and safe account identifier if exposed), and live session status (`none`, `provisioned`, or `running` with model, GPU, and `Base URL`), plus a warning banner with the `status`/`stop` remedy when a stale or `provisioned` session may still hold a Colab runtime.
+- **Always-visible `"Available commands"` panel:** Lists all 14 commands (`help`, `login`, `logout`, `status`, `run <model> [opts]`, `logs [opts]`, `chat [message]`, `restart`, `stop`, `cache <subcommand>`, `doctor`, `update`, `clear`, `exit | quit`). Clicking or pressing `Enter` on a command either runs it directly (`status`, `doctor`, `login`, `logout`, `restart`, `update`), opens a confirmation prompt (`stop`), clears output (`clear`), opens help (`help`), exits (`exit | quit`), or pre-fills the input line (`run`, `logs`, `chat`, `cache`).
+- **Scrollable output & staged progress:** Renders command output, errors, and staged `run`/`restart` progress with elapsed time cleanly inside the main panel without corrupting the layout.
+- **Input & key bindings:** Includes command-name completion, strictly in-memory command history (`Up`/`Down`, never written to disk, and never recording secrets), and footer bindings (`Ctrl+C` interrupts the running command without quitting or stopping Colab, `Ctrl+Q` exits the TUI without stopping an active Colab session, `Tab` switches panel focus, `F1` toggles the help overlay).
+- **Auth inside TUI:** `login` cleanly suspends the TUI so official `colab usage` OAuth2 URLs and code paste work on the real terminal, then resumes (`--auth adc` prints `gcloud` ADC guidance without suspending). `logout` runs `colab logout` and refuses while a session is active or provisioned until `stop`.
+- **Small-terminal & non-TTY fallback:** If the terminal is smaller than `80x20`, LocalColab shows a clear message and offers the plain shell instead of a broken screen. Non-TTY invocations with no subcommand print help and exit `0`.
+
+### Plain Interactive Shell (`localcolab shell` / `localcolab shell --plain`)
+
+Use `localcolab shell --plain` (or `localcolab shell`) for the lightweight line-oriented REPL (`localcolab> `) with in-memory-only command history on small or plain terminals:
+
+- Displays the version, auth mode, session status/stale warning, and supports the same interactive commands (`help`, `login`, `logout`, `status`, `run`, `logs`, `chat`, `restart`, `stop`, `cache`, `doctor`, `update`, `clear`, `exit`/`quit`).
+- `Ctrl+C` re-prompts or interrupts `logs --follow`; exiting never stops an active Colab session.
 
 ### `localcolab run <model-url>`
 

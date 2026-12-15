@@ -68,8 +68,10 @@ from localcolab.serve_orchestrator import (
 from localcolab.state import SessionStore
 
 ROOT_HELP = (
-    "LocalColab: Linux CLI for serving Hugging Face GGUF models on Google Colab "
-    "via private local loopback access.\n\n"
+    "LocalColab: Linux CLI and full-screen TUI for serving Hugging Face GGUF models on Google "
+    "Colab via private local loopback access.\n\n"
+    "Interactive mode: run `localcolab` on a TTY (or `localcolab tui`) to open the full TUI "
+    "with always-visible commands, or `localcolab shell --plain` for the plain line shell.\n\n"
     "Independent project; not an official Google product or endorsed by Google.\n"
     "License: MIT License.\n"
     "For personal interactive use only. Review current Google Colab Terms of Service before use."
@@ -670,6 +672,17 @@ def _is_interactive_tty() -> bool:
     return in_tty and out_tty
 
 
+def _launch_tui(opts: _CliOptions) -> int:
+    from localcolab.tui import launch_tui
+
+    return launch_tui(
+        auth_mode=opts.auth_mode,
+        colab_config=opts.colab_config,
+        verbose=opts.verbose,
+        runtime=opts.runtime,
+    )
+
+
 def _launch_shell(opts: _CliOptions) -> int:
     from localcolab.shell import InteractiveShell
 
@@ -729,14 +742,31 @@ def root_callback(
     ctx.obj = opts
     if ctx.invoked_subcommand is None:
         if _is_interactive_tty():
-            raise typer.Exit(code=_launch_shell(opts))
+            raise typer.Exit(code=_launch_tui(opts))
         typer.echo(ctx.get_help())
         raise typer.Exit(code=0)
 
 
+@app.command("tui")
+def tui_command(ctx: typer.Context) -> None:
+    """Start the interactive LocalColab TUI with always-visible commands."""
+    opts = _get_options(ctx)
+    raise typer.Exit(code=_launch_tui(opts))
+
+
 @app.command("shell")
-def shell_command(ctx: typer.Context) -> None:
-    """Start the interactive LocalColab command shell."""
+def shell_command(
+    ctx: typer.Context,
+    plain: Annotated[
+        bool,
+        typer.Option(
+            "--plain",
+            help="Force the plain line-oriented shell instead of the TUI.",
+        ),
+    ] = False,
+) -> None:
+    """Start the plain line-oriented LocalColab command shell."""
+    _ = plain
     opts = _get_options(ctx)
     raise typer.Exit(code=_launch_shell(opts))
 
