@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from app.config import settings
+
+_GIT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$")
+
+#: Pinned llama.cpp commit used when no ref is specified; see protocol.py PINNED_LLAMA_CPP_COMMIT.
+DEFAULT_LLAMA_CPP_REF = "1579b02545274244eb159d204218d8dfab37baf0"
+
+
+class AgentScriptBuilder:
+    def build(
+        self,
+        repo_id: str,
+        filename: str,
+        upload_build_to_drive: bool,
+        cached_archive_sha256: str = "",
+        cached_arch: str = "",
+        context_size: str = "AUTO",
+        parallel_requests: str = "AUTO",
+    ) -> Path:
+        template = Path(__file__).with_name("bootstrap_template.py").read_text("utf-8")
+        llama_cpp_ref = os.getenv("LOCALCOLAB_LLAMA_CPP_REF", "").strip() or DEFAULT_LLAMA_CPP_REF
+        if llama_cpp_ref and (not _GIT_REF_RE.fullmatch(llama_cpp_ref) or ".." in llama_cpp_ref):
+            raise ValueError("Invalid LOCALCOLAB_LLAMA_CPP_REF value.")
+        config = {
+            "repo_id": repo_id,
+            "filename": filename,
+            "cached_archive": "/content/llama-build-cache.tar.gz" if (settings.build_cache.exists() and cached_archive_sha256) else "",
+            "cached_archive_sha256": cached_archive_sha256,
+            "cached_arch": cached_arch,
+            "llama_cpp_ref": llama_cpp_ref,
+            "upload_build_to_drive": bool(upload_build_to_drive),
+            "context_size": str(context_size or "AUTO"),
+            "parallel_requests": str(parallel_requests or "AUTO"),
+        }
+        # JSON is encoded as one Python string literal; model identifiers never enter a shell.
+        encoded = repr(json.dumps(config, ensure_ascii=True))
+        rendered = template.replace("__CONFIG_JSON__", encoded)
+        settings.jobs_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = settings.jobs_dir / "bootstrap.py"
+        path.write_text(rendered, encoding="utf-8")
+        path.chmod(0o600)
+        return path
+
+    @staticmethod
+    def status_script() -> Path:
+        return Path(__file__).with_name("remote_status.py")
+
+
+class AgentOutputParser:
+    @staticmethod
+    def parse_line(line: str) -> dict[str, Any] | None:
+        if line.startswith("LOCALCOLAB_EVENT="):
+            try:
+                return json.loads(line.split("=", 1)[1])
+            except json.JSONDecodeError:
+                return None
+        if line.startswith("LOCALCOLAB_RESULT="):
+            try:
+                return {"result": json.loads(line.split("=", 1)[1])}
+            except json.JSONDecodeError:
+                return None
+        if line.startswith("REMOTE_LOG="):
+            return {"remote_log": line.split("=", 1)[1]}
+        return None

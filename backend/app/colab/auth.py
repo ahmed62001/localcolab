@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from app.colab.cli import ColabCLI
+from app.colab.keyring_backend import PersistentFileKeyring, TokenStorageError, check_token_storage_writable
+from app.core.events import EventBus
+from app.core.security import redact, validate_google_auth_url
+from app.core.state import StateStore
+
+_URL_RE = re.compile(r"https://[^\s<>]+", re.IGNORECASE)
+_CODE_PROMPT_RE = re.compile(r"(?i)(authorization code|verification code|paste.*code|enter.*code)")
+_PASSWORD_PROMPT_RE = re.compile(r"(?i)(google )?password\s*[:?]?")
+
+
+class AuthManager:
+    """Browser-assisted official CLI OAuth flow; never handles passwords/cookies."""
+
+    def __init__(self, cli: ColabCLI, store: StateStore, events: EventBus) -> None:
+        self.cli, self.store, self.events = cli, store, events
+        self.process: asyncio.subprocess.Process | None = None
+        self.reader_task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
+        self.auth_url: str | None = None
+        self.awaiting_code = False
+
+    async def status(self) -> dict[str, Any]:
+        auth = self.store.get("auth", default={})
+        writable, storage_error = check_token_storage_writable()
+        return {
+            "authenticated": bool(auth.get("authenticated")),
+            "status": auth.get("status", "signed_out"),
+            "auth_url": self.auth_url,
+            "awaiting_code": self.awaiting_code,
+            "storage_writable": writable,
+            "storage_error": storage_error,
+            "error": auth.get("error"),
+        }
+
+    async def start(self) -> dict[str, Any]:
+        async with self._lock:
+            writable, err = check_token_storage_writable()
+            if not writable:
+                self.store.update("auth", {"authenticated": False, "status": "error", "error": err})
+                await self.events.publish({"type": "auth", "status": "error", "error": err, "message": err})
+                raise RuntimeError(err)
+            if self.process and self.process.returncode is None:
+                return await self.status()
+            if not self.cli.available():
+                raise RuntimeError("Google Colab CLI is not installed in this container.")
+            self.auth_url = None
+            self.awaiting_code = False
+            self.store.update("auth", {"authenticated": False, "status": "authenticating", "error": None})
+            await self.events.publish({"type": "auth", "status": "authenticating",
+                                       "message": "Starting the official Google Colab CLI sign-in flow."})
+            self.process = await asyncio.create_subprocess_exec(
+                *self.cli._argv("sessions"), stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                env=self.cli._env(),
+            )
+            self.reader_task = asyncio.create_task(self._read_auth_output(self.process))
+            deadline = asyncio.get_running_loop().time() + 3.0
+            while self.auth_url is None and self.process and self.process.returncode is None:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    break
+                await asyncio.sleep(min(0.1, remaining))
+            return await self.status()
+
+    async def _read_auth_output(self, proc: asyncio.subprocess.Process) -> None:
+        assert proc.stdout is not None
+        last_line = ""
+        try:
+            while True:
+                line = await proc.stdout.readline()
+                if not line:
+                    break
+                text = redact(line.decode("utf-8", errors="replace").rstrip())
+                if text:
+                    last_line = text
+                if _PASSWORD_PROMPT_RE.search(text):
+                    await self.events.publish({"type": "auth", "status": "blocked",
+                                               "message": "The CLI requested a password. LocalColab blocked the prompt; never enter a Google password here."})
+                    proc.kill()
+                    break
+                match = _URL_RE.search(text)
+                validated_url = validate_google_auth_url(match.group(0)) if match else None
+                if validated_url:
+                    self.auth_url = validated_url
+                    # The official CLI's input() prompt has no trailing newline, so
+                    # readline() cannot observe the prompt until the code is sent.
+                    # Showing the code field as soon as the URL arrives avoids that deadlock.
+                    self.awaiting_code = True
+                    await self.events.publish({"type": "auth", "status": "awaiting_code",
+                                               "auth_url": self.auth_url,
+                                               "message": "Open the Google authorization URL, approve access, then paste only the authorization code."})
+                if _CODE_PROMPT_RE.search(text):
+                    self.awaiting_code = True
+                    await self.events.publish({"type": "auth", "status": "awaiting_code",
+                                               "auth_url": self.auth_url,
+                                               "message": "Paste the authorization code from Google's official page. Do not paste a password or cookies."})
+                if text:
+                    await self.events.publish({"type": "log", "level": "info", "message": text})
+            code = await proc.wait()
+            if code == 0:
+                self.store.update("auth", {"authenticated": True, "status": "authenticated", "error": None})
+                await self.events.publish({"type": "auth", "status": "authenticated",
+                                           "message": "Google Colab CLI authentication completed."})
+            else:
+                err_msg = last_line or "Sign-in did not complete. Review the log and try again."
+                self.store.update("auth", {"authenticated": False, "status": "error", "error": err_msg})
+                await self.events.publish({"type": "auth", "status": "error",
+                                           "error": err_msg,
+                                           "message": err_msg})
+        except asyncio.CancelledError:
+            raise
+        finally:
+            self.awaiting_code = False
+
+    async def submit_code(self, code: str) -> None:
+        cleaned = (code or "").strip()
+        if not cleaned or len(cleaned) > 4096 or any(ord(ch) < 32 for ch in cleaned):
+            raise ValueError("Enter the authorization code shown by Google's official sign-in page.")
+        async with self._lock:
+            if not self.process or self.process.returncode is not None or not self.process.stdin:
+                raise RuntimeError("There is no active sign-in prompt. Start authentication again.")
+            if not self.awaiting_code:
+                raise RuntimeError("The CLI has not requested an authorization code yet.")
+            self.process.stdin.write(cleaned.encode("utf-8") + b"\n")
+            await self.process.stdin.drain()
+            self.awaiting_code = False
+        await self.events.publish({"type": "auth", "status": "verifying",
+                                   "message": "Verifying the authorization code through the official CLI."})
+
+    async def cancel(self) -> None:
+        async with self._lock:
+            was_authenticated = self.store.get("auth", "authenticated", default=False)
+            if self.process and self.process.returncode is None:
+                self.process.terminate()
+                try:
+                    await asyncio.wait_for(self.process.wait(), timeout=3)
+                except asyncio.TimeoutError:
+                    self.process.kill()
+                    await self.process.wait()
+            # Only mark signed out if we were already tracking an active session;
+            # if the user was already fully authenticated outside this flow, keep them authenticated.
+            if was_authenticated:
+                # Preserve authenticated status; just clean up the process.
+                pass
+            else:
+                self.store.update("auth", {"authenticated": False, "status": "signed_out"})
+            self.awaiting_code = False
+        await self.events.publish({"type": "auth", "status": "signed_out" if not was_authenticated else "authenticated", "message": "Sign-in cancelled."})
+
+    async def signout(self) -> None:
+        async with self._lock:
+            if self.process and self.process.returncode is None:
+                self.process.terminate()
+                try:
+                    await asyncio.wait_for(self.process.wait(), timeout=3)
+                except asyncio.TimeoutError:
+                    self.process.kill()
+                    await self.process.wait()
+            keyring_dir = Path(os.environ.get("HOME", "/home/localcolab")) / ".config" / "localcolab"
+            keyring_path = keyring_dir / "keyring.json"
+            if keyring_path.exists():
+                try:
+                    keyring = PersistentFileKeyring()
+                    if keyring.path.exists():
+                        keyring.path.unlink()
+                except TokenStorageError as exc:
+                    raise RuntimeError(str(exc)) from exc
+                except OSError as exc:
+                    raise RuntimeError(f"token storage is not writable: {keyring_dir}") from exc
+            self.store.update("auth", {
+                "authenticated": False,
+                "status": "signed_out",
+                "email": None,
+                "error": None,
+            })
+            self.auth_url = None
+            self.awaiting_code = False
+        await self.events.publish({"type": "auth", "status": "signed_out", "message": "Signed out of Google Colab."})

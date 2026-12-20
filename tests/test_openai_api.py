@@ -1,0 +1,217 @@
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+import app.main as main_module
+import app.api.openai as openai_module
+from app.core.state import StateStore
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    def fake_upstream(request):
+        async def create_client():
+            def handler(req):
+                if req.url.path.endswith("/models"):
+                    return httpx.Response(200, json={"object": "list", "data": [{"id": "mock-model"}]})
+                return httpx.Response(200, json={
+                    "id": "chatcmpl-mock", "object": "chat.completion",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "mock response"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7},
+                })
+            return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        return create_client()
+    monkeypatch.setattr(openai_module, "_upstream", fake_upstream)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.store.replace_session({"status": "running"})
+        yield c, store
+
+
+def test_openai_api_rejects_missing_or_wrong_key(client):
+    c, store = client
+    payload = {"model": "mock-model", "messages": [{"role": "user", "content": "hello"}]}
+    assert c.post("/v1/chat/completions", json=payload).status_code == 401
+    assert c.post("/v1/chat/completions", json=payload,
+                  headers={"Authorization": "Bearer wrong"}).status_code == 401
+
+
+def test_openai_api_proxies_with_valid_bearer_key(client):
+    c, store = client
+    payload = {"model": "mock-model", "messages": [{"role": "user", "content": "hello"}]}
+    response = c.post("/v1/chat/completions", json=payload,
+                      headers={"Authorization": f"Bearer {store.get('api_key')}"})
+    assert response.status_code == 200
+    assert response.json()["choices"][0]["message"]["content"] == "mock response"
+    assert store.get("session", "request_count") == 1
+    assert store.get("session", "token_count") == 7
+
+
+def test_openai_models_endpoint(client):
+    c, store = client
+    response = c.get("/v1/models", headers={"x-api-key": store.get("api_key")})
+    assert response.status_code == 200
+    assert response.json()["data"][0]["id"] == "mock-model"
+
+
+def test_local_access_guard_rejects_untrusted_host(client):
+    c, _ = client
+    response = c.get("/api/state", headers={"host": "attacker.example"})
+    assert response.status_code == 403
+
+
+def test_local_access_guard_rejects_cross_origin_request(client):
+    c, _ = client
+    response = c.get("/api/state", headers={
+        "origin": "https://attacker.example",
+        "host": "127.0.0.1",
+    })
+    assert response.status_code == 403
+
+
+def test_state_uses_the_accepted_host_for_connection_url(client):
+    c, _ = client
+    response = c.get("/api/state", headers={"host": "localhost:8765"})
+    assert response.status_code == 200
+    assert response.json()["connection"]["base_url"] == "http://localhost:8765/v1"
+
+
+def test_health_and_static_ui_are_served(client):
+    c, _ = client
+    health = c.get("/healthz")
+    page = c.get("/")
+    script = c.get("/assets/app.js")
+    assert health.status_code == 200
+    assert page.status_code == 200 and "LocalColab" in page.text
+    assert script.status_code == 200 and "translations" in script.text
+
+
+def test_container_restart_marks_persisted_session_stale(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    store.replace_session({
+        "status": "running", "session_name": "localcolab-test",
+        "repo_id": "owner/model", "filename": "model.gguf",
+    })
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        state = c.get("/api/state").json()
+        assert state["session"]["status"] == "stale"
+        assert "restarted" in state["session"]["message"].lower()
+        assert state["session"]["session_name"] == "localcolab-test"
+
+
+def test_state_masks_api_key_and_sets_security_headers(client):
+    c, store = client
+    state_resp = c.get("/api/state")
+    assert state_resp.status_code == 200
+    assert state_resp.json()["connection"]["api_key"] is None
+    assert state_resp.json()["connection"]["api_key_configured"] is True
+    assert state_resp.headers["x-content-type-options"] == "nosniff"
+    assert state_resp.headers["x-frame-options"] == "DENY"
+    assert state_resp.headers["referrer-policy"] == "no-referrer"
+    assert state_resp.headers["cache-control"] == "no-store"
+    assert "script-src 'self'" in state_resp.headers["content-security-policy"]
+    assert "unsafe-inline" not in state_resp.headers["content-security-policy"]
+
+    # Mutating control route requires X-LocalColab-Request header
+    assert c.post("/api/key/reveal").status_code == 403
+    reveal = c.post("/api/key/reveal", headers={"X-LocalColab-Request": "1"})
+    assert reveal.status_code == 200
+    assert reveal.json()["api_key"] == store.get("api_key")
+
+
+def test_local_access_guard_rejects_userinfo_and_scheme_mismatch(client):
+    c, _ = client
+    assert c.get("/api/state", headers={"host": "evil@127.0.0.1:8765"}).status_code == 403
+    assert c.get("/api/state", headers={"host": "127.0.0.1:8765/evil"}).status_code == 403
+    assert c.get("/api/state", headers={"host": "127.0.0.1", "origin": "https://127.0.0.1"}).status_code == 403
+    assert c.get("/api/state", headers={"host": "127.0.0.1", "sec-fetch-site": "cross-site"}).status_code == 403
+
+
+def test_local_access_guard_rejects_duplicate_host_header(client):
+    import asyncio
+    from app.core.local_access import LocalAccessGuard
+
+    async def dummy(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    sent = []
+    async def capture(msg):
+        sent.append(msg)
+
+    async def run():
+        guard = LocalAccessGuard(dummy, {"127.0.0.1"})
+        scope = {
+            "type": "http",
+            "scheme": "http",
+            "path": "/api/state",
+            "headers": [(b"host", b"evil.example"), (b"host", b"127.0.0.1")],
+        }
+        await guard(scope, None, capture)
+
+    asyncio.run(run())
+    assert sent[0]["status"] == 403
+
+
+def test_admin_token_locks_api_and_websocket_until_unlocked(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    monkeypatch.setenv("LOCALCOLAB_ADMIN_TOKEN", "test-admin-secret-token-123456")
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        assert c.get("/api/state").status_code == 401
+        assert c.get("/api/events/history").status_code == 401
+        assert c.post("/api/key/reveal", headers={"X-LocalColab-Request": "1"}).status_code == 401
+
+        bad = c.post("/api/ui/unlock", json={"token": "wrong"}, headers={"X-LocalColab-Request": "1"})
+        assert bad.status_code == 401
+
+        good = c.post(
+            "/api/ui/unlock",
+            json={"token": "test-admin-secret-token-123456"},
+            headers={"X-LocalColab-Request": "1"},
+        )
+        assert good.status_code == 200
+        assert c.get("/api/state").status_code == 200
+        assert c.post("/api/key/reveal", headers={"X-LocalColab-Request": "1"}).status_code == 200
+
+        out = c.post("/api/ui/logout", headers={"X-LocalColab-Request": "1"})
+        assert out.status_code == 200
+        assert c.get("/api/state").status_code == 401
+
+        # Direct bearer header works for non-browser automation
+        assert c.get("/api/state", headers={"Authorization": "Bearer test-admin-secret-token-123456"}).status_code == 200
+
+
+def test_non_loopback_host_requires_admin_token_on_startup(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    monkeypatch.setenv("LOCALCOLAB_ALLOWED_HOSTS", "127.0.0.1,192.168.1.50")
+    monkeypatch.delenv("LOCALCOLAB_ADMIN_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="LOCALCOLAB_ADMIN_TOKEN"):
+        with TestClient(main_module.app, base_url="http://127.0.0.1"):
+            pass
+
+
+def test_openai_streaming_body_limit_blocks_chunked_overflow(client, monkeypatch):
+    from types import SimpleNamespace
+    c, store = client
+    monkeypatch.setattr(openai_module, "settings", SimpleNamespace(
+        max_request_bytes=32,
+        request_timeout_seconds=10.0,
+        local_api_host="127.0.0.1",
+        local_api_port=18650,
+    ))
+    def gen():
+        yield b'{"messages":[{"content":"'
+        yield b"x" * 100
+        yield b'"}]}'
+    resp = c.post(
+        "/v1/chat/completions",
+        content=gen(),
+        headers={"Authorization": f"Bearer {store.get('api_key')}", "content-type": "application/json"},
+    )
+    assert resp.status_code == 413

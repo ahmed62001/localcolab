@@ -11,3 +11,6 @@ build/
 *.egg-info/
 llama_cpp_build.zip
 security_*_report_for_review.md
+.env
+.data/
+.cache/

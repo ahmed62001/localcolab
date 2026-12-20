@@ -1,239 +1,151 @@
 # LocalColab
 
-> **Disclaimer:** LocalColab is an independent open-source project and is **not** an official Google product, nor is it affiliated with or endorsed by Google. LocalColab does **not** claim public API access, does **not** guarantee Google Colab GPU availability or compute quota, and does **not** guarantee compliance with Google Colab Terms of Service. Google Colab compute-unit consumption and any associated quota or billing usage are solely the user's responsibility. It is intended solely for your own personal interactive sessions; review the current Google Colab Terms of Service and FAQ before use.
+**Run a public GGUF model on a Google Colab GPU and expose it to local tools through an OpenAI-compatible API.** LocalColab is an independent community project; it is not an official Google product and is not affiliated with or endorsed by Google.
 
-LocalColab is a Linux command-line tool that uses Google's official [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) to provision a Colab GPU runtime, run `llama.cpp` (`llama-server`) for a Hugging Face GGUF model, and expose an OpenAI-compatible API **strictly on your local loopback interface** (`127.0.0.1` or `::1`) over private SSH local port forwarding.
+> **Personal, interactive use only. Do not sell or share access to your Colab-backed endpoint.** LocalColab v1 intentionally has no public tunnel. Its UI and API are published to the host loopback interface only by default.
 
-## Architecture Overview
+## Quick start
 
-```text
-User / Local OpenAI Client
-  |  http://127.0.0.1:<port>/v1  (Bearer per-session API key)
-  v
-LocalColab CLI & Local API Gateway (127.0.0.1 only)
-  |-- Preflight HF GGUF & quant discovery + automatic GPU planning
-  |-- Official google-colab-cli (`colab`) for auth, provisioning, exec, stop
-  |-- Bounded FIFO queue (max 16) + admission cap (4 req/s) + unbuffered SSE
-  |-- Telemetry persistence, idle warnings, redacted multi-source logs
-  |
-  v  Private SSH local port forwarding (`colab ssh --proxy-mode`, loopback only)
-Google Colab Runtime
-  |-- Verified LocalColab Agent (.pyz, SHA-256 & version checked before exec)
-  |-- Build acquisition (explicitly reported, never silently switched):
-  |     1. Pinned GitHub Release HTTPS download inside Colab (SHA-256 verified)
-  |     2. Local cache SSH loopback upload fallback, or first-use build in Colab
-  |-- GGUF model download inside Colab (never cached locally)
-  |-- `llama-server` on runtime loopback (127.0.0.1:8081) + OOM recovery
-```
-
-### Build Transfer Paths
-
-LocalColab supports two verified `llama.cpp` build transfer paths (controlled by `--build-transfer`):
-
-1. **Pinned GitHub Release direct HTTPS download (`github-release`, preferred in `auto` when a pinned release matches the runtime profile):** The in-Colab Agent downloads the prebuilt release archive directly over HTTPS inside Colab, verifies the archive SHA-256, archive byte size, `llama-server` binary SHA-256, and compatibility checks before execution.
-2. **Local cache SSH loopback upload / in-Colab build (`ssh-upload`, fallback in `auto` when no pinned release matches):** LocalColab verifies and uploads a compatible locally cached build over the private SSH loopback HTTPS channel, or compiles pinned `llama.cpp` (`v1.1.1`) inside Colab on first use and saves it to the local cache (`~/.cache/localcolab`).
-
-The active transfer path is always reported explicitly and never silently switched mid-flight.
-
-## Security Model Summary
-
-- **Loopback-only network posture:** The local API gateway (`127.0.0.1` / `::1`), the in-Colab Agent control endpoint (`127.0.0.1`), and `llama-server` (`127.0.0.1:8081`) bind strictly to loopback interfaces. No public URLs or public relays are used.
-- **Per-session cryptographic credentials:** Every session generates a fresh random API key (displayed once at startup, never persisted to session state or logs) and a fresh per-session Agent control secret (`X-LocalColab-Control-Secret`) over pinned ephemeral TLS.
-- **Official authentication only:** Google authentication is delegated exclusively to official `google-colab-cli` (`oauth2` or `adc`). LocalColab never asks for or stores Google passwords or browser cookies.
-- **Secret redaction & safe subprocesses:** All subprocess invocations use `shell=False` with argument arrays and exact child PID/process-group tracking (`PR_SET_PDEATHSIG` on Linux). Logs and error messages redact authorization headers, API keys, control secrets, and Hugging Face tokens.
-- **Supply chain & artifact verification:** Dependencies, `llama.cpp` revision (`v1.1.1`, commit `1579b02545274244eb159d204218d8dfab37baf0`), and pinned release hashes are verified; the bundled Agent `.pyz` is SHA-256 and version-checked before execution.
-
-See [Security Documentation](docs/security.md) for the full threat model and controls.
-
-## Requirements
-
-- **Operating System:** Linux (v1 target platform)
-- **Python:** `>= 3.12` (required by `google-colab-cli >= 0.8.1`)
-- **`google-colab-cli`:** `>= 0.8.1` (declared as a package dependency and installed automatically inside the isolated tool environment)
-- **OpenSSH (`ssh`)** with an `ed25519` or `ecdsa` key pair (Colab rejects `ssh-rsa` keys)
-- **Tool installer:** `uv` (recommended) or `pipx`
-- **Google account with Colab access** and Google Colab Terms of Service accepted at `https://colab.research.google.com/`
-
-## Installation
-
-### Option 1: One-Command Installer (`install.sh`)
-
-Clone the repository, inspect the script first, dry-run it, and install into an isolated tool environment without modifying shell profile files (`~/.bashrc`) or running as root:
+Requirements: Docker Engine and the Docker Compose plugin.
 
 ```bash
-git clone https://github.com/ahmed62001/localcolab.git
-cd localcolab
-
-# Preview planned commands without changing anything
-./install.sh --dry-run
-
-# Install using auto-detected backend (prefers uv, falls back to pipx)
-./install.sh
-
-# Explicitly select uv or pipx
-./install.sh --method uv
-./install.sh --method pipx
-
-# Install from the repository URL or an explicit local path
-./install.sh --from git+https://github.com/ahmed62001/localcolab.git
+cp .env.example .env
+docker compose up --build
 ```
 
-Run `./install.sh --help` or `./install.sh --version` to inspect all installer options.
+Open <http://127.0.0.1:8765>. No terminal interaction is required after the container starts; use the web UI for sign-in, model selection, session start/stop, logs and connection details.
 
-### Option 2: Manual Installation (`uv` or `pipx`)
-
-Using `uv` (recommended):
+To stop the application container:
 
 ```bash
-uv tool install --force --python ">=3.12" git+https://github.com/ahmed62001/localcolab.git
+docker compose down
 ```
 
-Or using `pipx` (verify `python3 --version` is `>= 3.12` first):
+This does **not** stop a running Colab GPU session. Stop the model session from the LocalColab UI first, or start the container again and use the Stop button. Docker named volumes preserve the app state, API key, Colab CLI config/auth data and build cache across container restarts.
+
+## UI walkthrough
+
+1. Open **Authentication** and click **Sign in with Google** (*with google not with app*). Approve access on Google's authorization page, then paste only the authorization code — verification runs automatically on paste (with a manual Verify button as fallback). Use **Sign out** when you want to remove the stored token; if a session is running, LocalColab warns before stopping it so no runtime is orphaned.
+2. Open **Model & session**, search Hugging Face or enter a public repository ID. After selecting a model, the search list collapses, GGUF files load automatically (with visible loading/error/retry states), and `Q4_K_M` is pre-selected when available (or the nearest fallback with a notice). If the file exceeds the target GPU VRAM, a warning appears before starting.
+3. Choose **GPU** (`AUTO` T4 → L4, `T4`, or `L4`), **Context** (`AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` — marked *not recommended*), and **Parallel requests** (`AUTO`, `1`, `2`, or `4`). All choices persist with your settings.
+4. Press **Start session** and follow the live progress/logs through GPU provisioning, build restore/build, model download and private SSH forwarding. On the **Dashboard**, use **Copy logs** next to **Clear** to copy the full visible runtime log.
+5. Open **Settings → llama.cpp build** to view status (downloaded, verified, size, architecture) and manually download the pinned **GPU T4 (`sm75`)** or **GPU L4 (`sm89`)** builds into the verified local cache.
+6. Open **History** to inspect past sessions (stored in `/data/history.json` without secrets), **Run again** using the exact saved settings, or **Terminate & delete** (stops the runtime first and keeps the record if stop fails).
+7. Open **Notifications** to review all persisted alerts (`/data/notifications.json`, no secrets). Every notification also appears as a larger 5-second toast.
+8. Copy the Base URL and API key from **Connection** into an OpenAI-compatible client.
+9. Use **Stop session** to close the tunnel and release the Colab runtime. `docker compose down` only stops the LocalColab container.
+
+A longer walkthrough is available in [`docs/QUICK_WALKTHROUGH.md`](docs/QUICK_WALKTHROUGH.md).
+
+## How it works
+
+1. The UI starts the official `google-colab-cli` sign-in flow. Google authorization happens on Google's page; LocalColab asks only for the resulting authorization code. It never requests a Google password, browser cookies or session tokens.
+2. You select one public Hugging Face GGUF repository/file.
+3. LocalColab asks the official CLI to provision a supported Colab GPU. It tries available GPU types in sequence and reports the selected runtime.
+4. An Agent script runs inside Colab. It downloads the GGUF file to the Colab VM, obtains `llama.cpp` (restores the verified local build cache when its architecture and SHA-256 match; otherwise downloads the pinned, hash-verified release build for T4/L4, or builds the pinned llama.cpp commit for other GPUs), selects runtime concurrency/context heuristically, and starts `llama-server` bound to the remote loopback interface.
+5. The app opens a private local SSH forward using the official CLI's SSH ProxyCommand bridge. No public URL or internet-accessible tunnel is created.
+6. Local tools connect to `http://127.0.0.1:8765/v1` and use the generated local API key.
+
+The model file remains on the Colab server. Only the `llama.cpp` executable build archive is downloaded to the local Docker cache volume for reuse in future sessions.
+
+## Connection details
+
+The Dashboard and Connection pages show the generated Base URL and API key. Example:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://127.0.0.1:8765/v1",
+    api_key="YOUR_LOCALCOLAB_KEY",
+)
+```
+
+Supported endpoints in v1:
+
+- `GET /v1/models`
+- `POST /v1/chat/completions` (including SSE streaming)
+
+Every `/v1/*` request requires the local API key as `Authorization: Bearer <key>` or `x-api-key`. API-key comparisons use constant-time comparison. The API key is generated on first run and stored in `/data/state.json` with restrictive permissions. It is never baked into the image.
+
+## Volumes and persistence
+
+| Volume | Container path | Contents |
+|---|---|---|
+| `localcolab-data` | `/data` | Settings, session metadata, session history (`history.json`), notifications (`notifications.json`), generated API key and SSH identity |
+| `localcolab-cache` | `/cache` | Locally retained per-architecture `llama.cpp` build archives and metadata |
+| `localcolab-auth` | `/home/localcolab/.config` | Official Colab CLI configuration (`colab-cli`) and token storage (`localcolab`) |
+
+The container entrypoint repairs ownership of `/data`, `/cache`, and `/home/localcolab/.config` (including `colab-cli` and `localcolab`) on startup without deleting existing tokens or data, then drops privileges to the unprivileged `localcolab` user before starting the server. If token storage is unreadable or unwritable, the UI displays the exact path error and refuses to start sign-in or sessions instead of looping on OAuth. In the headless container, the official CLI keyring API is backed by a small LocalColab file keyring stored in the auth volume; its OAuth token file is mode `0600` and its parent directory is mode `0700`. This protects the token from other local OS users, but it is not OS-keychain encryption. The project does not store a Google password or browser cookies.
+
+## Environment variables
+
+Copy `.env.example` to `.env` and adjust only when necessary.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LOCALCOLAB_BIND_IP` | `127.0.0.1` | Host interface used by Docker port publishing. Keep loopback for local-only access. |
+| `LOCALCOLAB_PORT` | `8765` | Host UI/API port. |
+| `IDLE_WARNING_MINUTES` | `20` | Show an idle warning after this many minutes without requests. No automatic shutdown occurs. |
+| `LOCALCOLAB_ALLOWED_HOSTS` | `127.0.0.1,localhost,::1` | Exact Host names accepted by the local app. Keep loopback-only by default. |
+| `LOCALCOLAB_ADMIN_TOKEN` | _(empty)_ | Optional admin token protecting management routes. Required (16+ characters) when allowed hosts include non-loopback names. |
+
+Changing `LOCALCOLAB_BIND_IP` to a non-loopback address is an explicit exposure decision. Do not do so on an untrusted network. The default compose port mapping is bound to `127.0.0.1` only. For deliberate LAN access, add the exact chosen IP to `LOCALCOLAB_ALLOWED_HOSTS`; the app rejects unrecognized Host headers and cross-origin browser requests to reduce DNS-rebinding and local-secret exposure risks.
+
+## Settings and behavior
+
+- One GGUF model per Colab session.
+- No model cache between sessions; the model downloads onto the Colab VM each time.
+- The `llama.cpp` build acquisition order is: verified local per-arch cache → pinned GitHub release for T4 (`sm75`) / L4 (`sm89`) with exact size + SHA-256 verification → optional verified Google Drive copy (when enabled) → pinned-commit source build inside Colab for A100/G4/H100 with live cmake progress. A verification mismatch is always a clear error, never a silent fallback.
+- GPU selection supports `AUTO` (T4 then L4), `T4`, or `L4`; context supports `AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` (*not recommended*); parallel requests supports `AUTO`, `1`, `2`, or `4`. `AUTO` concurrency targets four parallel requests and reduces to two or one before lowering context. G4/A100/H100 remain behind the explicit `gpu_tier_attempts_explicit` opt-in only.
+- Idle warnings are informational only. LocalColab never automatically shuts down a session.
+- The v1 Hugging Face picker supports public repositories and one GGUF file. Gated/private repositories are not supported.
+- This project does not offer public hosting, multi-user access, billing or access sharing.
+
+## Security notes
+
+- No Cloudflare Tunnel, ngrok, public reverse proxy or other public tunnel is included.
+- Docker publishes only `127.0.0.1:8765` by default. The SSH forward binds to the container loopback and is not published as a Docker port.
+- The local API key is required on every OpenAI API route and compared in constant time.
+- Colab and SSH invocations use argv arrays rather than interpolating user-supplied model identifiers into local shell commands.
+- Repository IDs and GGUF file paths are validated before execution. Remote agent configuration is serialized as JSON, not shell syntax.
+- Secrets are not written to application logs. CLI output is passed through best-effort secret redaction before display.
+- The local SSH private key is stored under the data volume with mode `0600`.
+- The Google Colab OAuth token is stored plaintext in the auth volume (`/home/localcolab/.config`, file mode `0600`); anyone with Docker volume access can read it. Restrict volume access and avoid binding to non-loopback IPs.
+- The app validates Host and browser Origin headers. Keep `LOCALCOLAB_ALLOWED_HOSTS` restricted to exact loopback hosts unless wider access is intentional.
+- The app applies a 4 MiB default request body limit and a bounded upstream request timeout.
+
+## Development and tests
 
 ```bash
-pipx install --force git+https://github.com/ahmed62001/localcolab.git
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+PYTHONPATH=backend pytest -q
 ```
 
-Verify installation:
+Run the backend outside Docker for UI work:
 
 ```bash
-localcolab --version
-localcolab --help
+PYTHONPATH=backend LOCALCOLAB_DATA_DIR=./.data LOCALCOLAB_CACHE_DIR=./.cache \
+COLAB_CONFIG_PATH=./.data/colab/sessions.json \
+uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 ```
 
-`google-colab-cli` is declared as a package dependency and installed automatically inside the isolated tool environment.
+**Tests use mocks/fixtures only.** They do not authenticate to Google, provision Colab sessions, download a model, run a real SSH tunnel, consume compute units or publish the project.
 
-## CLI Reference
+## Build verification
 
-### Global Options
+See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the test report and the checks that still require a Docker-enabled machine and the project owner's explicit Colab approval. The original build specification is preserved in [`docs/BUILD_SPEC.md`](docs/BUILD_SPEC.md).
 
-Global options are passed before the subcommand (or before entering the interactive TUI or shell):
+## Known v1 limitations
 
-```bash
-localcolab [--version] [--verbose | --debug] [--auth oauth2|adc] [--colab-config PATH] [command]
-```
-
-### Interactive TUI (`localcolab` / `localcolab tui`)
-
-Running `localcolab` with no subcommand in an interactive terminal (or running `localcolab tui` explicitly) opens the full-screen Textual TUI:
-
-- **Live header bar & stale-session banner:** Displays the LocalColab version, configured auth mode (and safe account identifier if exposed), and live session status (`none`, `provisioned`, or `running` with model, GPU, and `Base URL`), plus a warning banner with the `status`/`stop` remedy when a stale or `provisioned` session may still hold a Colab runtime.
-- **Always-visible `"Available commands"` panel:** Lists all 14 commands (`help`, `login`, `logout`, `status`, `run <model> [opts]`, `logs [opts]`, `chat [message]`, `restart`, `stop`, `cache <subcommand>`, `doctor`, `update`, `clear`, `exit | quit`). Clicking or pressing `Enter` on a command either runs it directly (`status`, `doctor`, `login`, `logout`, `restart`, `update`), opens a confirmation modal (`stop`, `restart`, `cache delete`), clears output (`clear`), opens help (`help`), exits (`exit | quit`), or pre-fills the input line (`run`, `logs`, `chat`, `cache`).
-- **Non-blocking workers & inert plain-text output:** Long-running commands (`run`, `restart`, `logs --follow`, `chat`, `update`, `doctor`) run in Textual background workers with an explicit output/progress sink (one mutating command at a time) so the UI stays responsive, and all model/log output is rendered as inert plain text with ANSI/control characters (including `U+2028`/`U+2029`) stripped. After a successful `update`, LocalColab instructs you to exit and relaunch to load the new version.
-- **Input & key bindings:** Includes command-name completion, strictly in-memory command history (`Up`/`Down`, never written to disk, and never recording secrets), and footer bindings (`Ctrl+C` cooperatively cancels active commands and cleans up a cancelled `run` session without leaving a silent provisioned runtime, `Ctrl+Q` exits the TUI without stopping an active Colab session, `Tab` switches panel focus, `F1` toggles the help overlay).
-- **Auth inside TUI:** `login` cleanly suspends the TUI so official `colab usage` OAuth2 URLs and code paste work on the real terminal, then resumes (`--auth adc` prints `gcloud` ADC guidance without suspending). `logout` runs `colab logout` and refuses while a session is active or provisioned until `stop`.
-- **Small-terminal, `NO_COLOR`, `TERM=dumb`, and non-TTY fallback:** Respects `NO_COLOR` and falls back to the plain shell under `TERM=dumb`. Terminals smaller than `80x20` show a clear resize/plain-shell overlay (and recover automatically when resized back). Non-TTY invocations with no subcommand print help and exit `0`.
-
-### Plain Interactive Shell (`localcolab shell` / `localcolab shell --plain`)
-
-Use `localcolab shell --plain` (or `localcolab shell`) for the lightweight line-oriented REPL (`localcolab> `) with in-memory-only command history on small or plain terminals:
-
-- Displays the version, auth mode, session status/stale warning, and supports the same interactive commands (`help`, `login`, `logout`, `status`, `run`, `logs`, `chat`, `restart`, `stop`, `cache`, `doctor`, `update`, `clear`, `exit`/`quit`).
-- `Ctrl+C` re-prompts or interrupts `logs --follow`; exiting never stops an active Colab session.
-
-### `localcolab run <model-url>`
-
-Provision a Colab GPU runtime, prepare `llama.cpp`, download the GGUF model inside Colab, start `llama-server`, open the local loopback API gateway, and run 6 readiness checks while displaying live staged progress (TTY spinner/progress bar and elapsed time, or plain stage lines when non-TTY):
-
-```bash
-localcolab run bartowski/Llama-3.2-3B-Instruct-GGUF
-localcolab run https://huggingface.co/owner/repo --gpu L4 --port 8080
-localcolab run owner/gated-repo --hf-token-env HF_TOKEN --build-transfer auto
-```
-
-Before provisioning any Colab runtime, `localcolab run` validates Hugging Face metadata to reject image-generation or other non-LLM repositories and checks whether the quantization fits the target GPU VRAM.
-
-Supported flags:
-
-- `--gpu <TIER>`: Explicit GPU override (`T4`, `L4`, `G4`, `A100`, `H100`). When omitted, LocalColab automatically selects the smallest suitable GPU with fallback.
-- `--port <PORT>`: Preferred local loopback port on `127.0.0.1` (default: `8080`).
-- `--hf-token-env <ENV>`: Name of an environment variable holding a Hugging Face token for gated/private models (never persisted or logged).
-- `--build-transfer <auto|github-release|ssh-upload>`: Controls `llama.cpp` build acquisition (`auto` by default).
-- `--skip-model-check`: Bypass Hugging Face model type and VRAM preflight validation (useful when local metadata lookup is offline or blocked).
-- `--yes` / `-y`: Confirm borderline VRAM fit warnings without prompting.
-
-**Idle warnings without auto-stop:** If a session sits idle past the configured threshold (`LOCALCOLAB_IDLE_WARNING_SECONDS`, default `900s`), LocalColab emits periodic idle warnings reminding you that the Colab runtime may still consume compute units until you run `localcolab stop` (or `Ctrl+C`). LocalColab never automatically stops an idle session in v1.
-
-### `localcolab status`
-
-Display persisted and live runtime monitoring information, explicitly marking each metric as `measured`, `estimated`, or `unavailable`:
-
-- Session state, Colab session/endpoint, requested vs. actual GPU, VRAM total/used
-- Model, quantization, context length, parallel target, build ID and build transfer path
-- Running/queued/total requests, prompt and generated token counts, generation speed, request latency
-- Local Base URL, connection health, Agent & `llama-server` health, last activity, idle duration, and recent warnings/errors
-
-### `localcolab logs`
-
-Display redacted chronological logs across local CLI (`[cli]`), in-Colab Agent (`[agent]`), and `llama-server` (`[llama-server]`):
-
-```bash
-localcolab logs
-localcolab logs --lines 200
-localcolab logs --source agent --follow
-```
-
-### `localcolab restart`
-
-Quick-restart the active or most recent session using preserved non-secret settings, reusing a verified build where compatible, generating a fresh per-session API key, and reporting any GPU, quantization, context, or parallelism differences if the new Colab runtime differs.
-
-### `localcolab stop`
-
-Immediately close the local API gateway and SSH tunnel, attempt best-effort remote `llama-server` and Agent shutdown, release the Colab runtime via official `colab stop -s <name>`, verify local process cleanup, and clear active session state only after confirmed remote release (otherwise reporting the exact next action).
-
-### `localcolab cache`
-
-Manage locally cached `llama.cpp` builds:
-
-```bash
-localcolab cache list [--verbose]
-localcolab cache verify [BUILD_ID]
-localcolab cache delete <BUILD_ID>
-localcolab cache upload-drive [BUILD_ID] [--skip | --yes]
-```
-
-Google Drive is strictly optional and never required for normal operation. Note that standalone `localcolab cache upload-drive` is not wired to an active Colab Agent tunnel and raises `DriveUploadError` (it requires an active Agent-connected session, or pass `--skip`).
-
-### `localcolab doctor`
-
-Verify your local setup without provisioning any Colab runtime or printing secrets: checks LocalColab version/location, `colab` discovery and `>= 0.8.1`, OpenSSH `ssh` and `ed25519`/`ecdsa` keys (failing on RSA-only setups), secure `0o700` state directory permissions, stale/`provisioned` sessions, and cached builds.
-
-### `localcolab update`
-
-Explicitly update LocalColab from GitHub when installed via `uv tool` or `pipx`, or print exact manual update commands (including PEP 668 externally-managed Python guidance on Debian/Kali) for virtualenv, system, or unknown installations without modifying anything automatically.
-
-## Known Limitations
-
-- **Linux only (v1):** Tested and supported on Linux; Windows is unsupported.
-- **Single active session & single model:** One model per Colab session and one active LocalColab session per local state directory.
-- **No between-session model caching:** GGUF models are downloaded inside Colab for each session and are not cached on your local machine.
-- **Colab limits, GPU availability & compute-unit consumption:** GPU allocation, session timeouts, and quotas depend entirely on your Google Colab account and backend availability. All Colab compute-unit consumption incurred by running sessions (including idle sessions before you run `localcolab stop`) is solely the user's responsibility.
-- **SSH key requirement:** Google Colab rejects `ssh-rsa` keys; use `ed25519` or `ecdsa`.
-- **Tool calling:** Tool calling is probed during readiness; unsupported model templates emit a warning without blocking basic chat completions.
-- **Tesla L4 runtime verification:** The pinned cross-compiled `sm89` release (`llama-v1.1.1-sm89-cuda13.0-1579b025`) is pinned and verified (archive/binary SHA-256 and metadata), but has not yet been live-tested on a real Tesla L4 GPU runtime.
-
-## Quick Troubleshooting Pointers
-
-- **OAuth / keyring errors:** Re-authenticate via `colab logout` and re-run, or switch to `--auth adc` after `gcloud auth application-default login`.
-- **SSH tunnel failure (`Permission denied` / key rejected):** Generate an `ed25519` key (`ssh-keygen -t ed25519`) and avoid `ssh-rsa`.
-- **Unconfirmed runtime stop:** Run `colab sessions` and `colab stop -s <session_name>` manually to confirm compute release.
-
-See [Troubleshooting Guide](docs/troubleshooting.md) for full error diagnosis and recovery steps.
-
-## Documentation
-
-- [Architecture](docs/architecture.md)
-- [Security](docs/security.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Development](docs/development.md)
-- [Release Checklist](docs/release-checklist.md)
-- [Official `google-colab-cli` Verification Record](docs/colab-cli-verification.md)
-- [Changelog](CHANGELOG.md)
-
-## Personal Interactive Use & Terms Notice
-
-LocalColab is intended strictly for your own personal interactive sessions. Do not use it to sell access, share sessions with third parties, operate a public inference service, bypass Colab quotas/restrictions, or run abusive keepalive loops. LocalColab does **not** guarantee compliance with Google's terms; review the current Google Colab Terms of Service before use.
+- A live end-to-end test against a real Colab account is intentionally not performed in this build. First-run authentication, GPU entitlement/capacity, CUDA compilation and Colab SSH access must be verified by the project owner in their own account.
+- The automatic GPU order and VRAM/context rules are heuristics; actual model fit depends on architecture, quantization, KV-cache settings and runtime libraries.
+- Streaming token counts are estimates when the upstream server does not return usage data.
+- Optional Drive upload uses Colab's Drive mount flow; it depends on the interactive authorization behavior exposed by the Colab runtime.
+- No automatic session shutdown is implemented, including after idle warnings.
 
 ## License
 
-LocalColab is licensed under the [MIT License](LICENSE). Dependency licenses remain governed by their own terms.
+MIT. Replace the `[YEAR] [COPYRIGHT HOLDER]` placeholder in `LICENSE` before publishing or redistributing a release.
