@@ -67,8 +67,10 @@ STATUS_FILE = WORK / "status.json"
 SERVER_LOG = WORK / "llama-server.log"
 
 
-def emit(phase, message, progress=None):
+def emit(phase, message, progress=None, step_progress=None):
     payload = {"phase": phase, "message": message, "progress": progress}
+    if step_progress is not None:
+        payload["step_progress"] = max(0, min(100, int(step_progress)))
     print("LOCALCOLAB_EVENT=" + json.dumps(payload, separators=(",", ":")), flush=True)
 
 
@@ -91,7 +93,10 @@ def run_stream(argv, cwd=None, phase="working", progress=None):
                 match = _CMAKE_PROGRESS_RE.search(line)
                 if match:
                     pct = max(0, min(100, int(match.group(1))))
-                    emit("building", line[:120], 24 + int(pct * 0.41))
+                    try:
+                        emit("building", line[:120], 24 + int(pct * 0.41), step_progress=pct)
+                    except TypeError:
+                        emit("building", line[:120], 24 + int(pct * 0.41))
             print("REMOTE_LOG=" + line[:800], flush=True)
     code = proc.wait()
     if code:
@@ -164,9 +169,24 @@ def _download_pinned_release(tier):
          f"Downloading the pinned llama.cpp build for {tier} ({release['arch']}) inside Colab.", 20)
     tmp_path = WORK / "pinned-build.tar.gz.part"
     request = urllib.request.Request(release["url"], headers={"User-Agent": "LocalColab"})
+    expected_size = int(release.get("size") or 0)
     try:
+        received = 0
+        last_pct = 0
         with urllib.request.urlopen(request, timeout=120) as response, tmp_path.open("wb") as out:
-            shutil.copyfileobj(response, out, length=1024 * 1024)
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                received += len(chunk)
+                if expected_size > 0:
+                    pct = min(99, int(received * 100 / expected_size))
+                    if pct >= last_pct + 5:
+                        last_pct = pct
+                        emit("downloading_build",
+                             f"Downloading pinned {tier} ({release['arch']}) build ({pct}%).",
+                             20 + int(pct * 0.45), step_progress=pct)
     except Exception as exc:
         tmp_path.unlink(missing_ok=True)
         raise RuntimeError(
@@ -183,6 +203,7 @@ def _download_pinned_release(tier):
         )
     tmp_path.replace(ARCHIVE)
     binary = _safe_extract_archive(ARCHIVE)
+    emit("downloading_build", f"Pinned {tier} ({release['arch']}) build verified and ready.", 65, step_progress=100)
     return binary, {"build_source": "pinned-release", "gpu_arch": release["arch"],
                     "archive_sha256": actual_sha256}
 
@@ -330,6 +351,9 @@ def build_server(gpu_name):
 
 
 def choose_gguf_file(repo_id, free_vram):
+    import warnings
+    os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
+    warnings.filterwarnings("ignore", message=".*HF_TOKEN.*")
     from huggingface_hub import HfApi
     emit("selecting_quant", "Selecting the largest compatible GGUF quantization for the allocated GPU.", 68)
     info = HfApi().model_info(repo_id=repo_id, files_metadata=True)
@@ -365,6 +389,9 @@ def choose_gguf_file(repo_id, free_vram):
 
 
 def download_model(free_vram):
+    import warnings
+    os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
+    warnings.filterwarnings("ignore", message=".*HF_TOKEN.*")
     emit("downloading_model", "Downloading the selected GGUF file to the Colab VM.", 72)
     try:
         from huggingface_hub import hf_hub_download
@@ -380,8 +407,41 @@ def download_model(free_vram):
         filename = choose_gguf_file(repo_id, free_vram)
     filename = _validate_gguf_filename(filename)
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    path = hf_hub_download(repo_id=repo_id, filename=filename,
-                           local_dir=str(MODEL_DIR))
+    class _ProgressTqdm:
+        def __init__(self, *args, total=None, initial=0, **kwargs):
+            self.total = total or 0
+            self.n = initial or 0
+            self._last_pct = -5
+        def update(self, n=1):
+            self.n += n
+            if self.total and self.total > 0:
+                pct = min(99, int(self.n * 100 / self.total))
+                if pct >= self._last_pct + 5:
+                    self._last_pct = pct
+                    emit("downloading_model", f"Downloading model to Colab ({pct}%).",
+                         72 + int(pct * 0.14), step_progress=pct)
+        def close(self):
+            pass
+        def set_description(self, *args, **kwargs):
+            pass
+        def set_postfix(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.close()
+    try:
+        import inspect
+        if "tqdm_class" in inspect.signature(hf_hub_download).parameters:
+            path = hf_hub_download(repo_id=repo_id, filename=filename,
+                                   local_dir=str(MODEL_DIR), tqdm_class=_ProgressTqdm)
+        else:
+            path = hf_hub_download(repo_id=repo_id, filename=filename,
+                                   local_dir=str(MODEL_DIR))
+    except TypeError:
+        path = hf_hub_download(repo_id=repo_id, filename=filename,
+                               local_dir=str(MODEL_DIR))
+    emit("downloading_model", f"Model download complete: {filename}.", 86, step_progress=100)
     return Path(path), filename
 
 
@@ -395,29 +455,39 @@ CONTEXT_SIZE_MAP = {
 }
 
 
+MIN_PER_SLOT_CONTEXT = 32768
+
+
 def choose_runtime(model_path, total_vram, free_vram):
     model_gb = model_path.stat().st_size / (1024 ** 3)
     estimated_model_reserve = model_gb * 1.12
     usable = max(0.0, free_vram - estimated_model_reserve - 1.5)
-    # Reduce request concurrency first. Only then choose a smaller context tier.
-    parallel = 4 if usable >= 10 else (2 if usable >= 5 else 1)
-    context_memory = max(0.0, total_vram - estimated_model_reserve - 2.0)
-    if context_memory >= 64:
-        context = 131072
-    elif context_memory >= 32:
-        context = 65536
+    desired_parallel = 4 if usable >= 10 else (2 if usable >= 5 else 1)
+    context_memory = max(0.0, total_vram - estimated_model_reserve - 1.5)
+    if context_memory >= 40:
+        max_ctx = 131072
     elif context_memory >= 16:
-        context = 32768
-    elif context_memory >= 8:
-        context = 16384
+        max_ctx = 65536
+    elif context_memory >= 4:
+        max_ctx = 32768
+    elif context_memory >= 2:
+        max_ctx = 16384
     else:
-        context = 8192
-    raw_parallel = str(CONFIG.get("parallel_requests", "AUTO") or "AUTO")
-    if raw_parallel in ("1", "2", "4"):
-        parallel = int(raw_parallel)
+        max_ctx = 8192
     raw_context = str(CONFIG.get("context_size", "AUTO") or "AUTO")
     if raw_context in CONTEXT_SIZE_MAP:
         context = CONTEXT_SIZE_MAP[raw_context]
+    else:
+        context = max_ctx
+    raw_parallel = str(CONFIG.get("parallel_requests", "AUTO") or "AUTO")
+    if raw_parallel in ("1", "2", "4"):
+        parallel = int(raw_parallel)
+    else:
+        # Guarantee usable per-slot context for agent tools: keep >= 32768 tokens/slot
+        # whenever total context allows it, preferring parallel 1 with full context.
+        max_parallel_for_slot = max(1, context // MIN_PER_SLOT_CONTEXT)
+        capped = min(desired_parallel, max_parallel_for_slot)
+        parallel = 4 if capped >= 4 else (2 if capped >= 2 else 1)
     return parallel, context, model_gb
 
 
@@ -430,7 +500,8 @@ def main():
     binary, build_info = build_server(gpu_name)
     model_path, selected_filename = download_model(free_vram)
     parallel, context, model_gb = choose_runtime(model_path, total_vram, free_vram)
-    emit("starting_server", f"Starting llama-server with {parallel} parallel slots and context {context}.", 88)
+    per_slot = context // max(1, parallel)
+    emit("starting_server", f"Starting llama-server with {parallel} parallel slot(s) and context {context} ({per_slot} tokens/slot).", 88)
     log = SERVER_LOG.open("ab", buffering=0)
     command = [str(binary), "--model", str(model_path), "--host", "127.0.0.1", "--port", "8000",
                "--ctx-size", str(context), "--parallel", str(parallel), "--n-gpu-layers", "999",

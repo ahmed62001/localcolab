@@ -32,7 +32,7 @@ class AgentScriptBuilder:
         config = {
             "repo_id": repo_id,
             "filename": filename,
-            "cached_archive": "/content/llama-build-cache.tar.gz" if (settings.build_cache.exists() and cached_archive_sha256) else "",
+            "cached_archive": "/content/llama-build-cache.tar.gz" if cached_archive_sha256 else "",
             "cached_archive_sha256": cached_archive_sha256,
             "cached_arch": cached_arch,
             "llama_cpp_ref": llama_cpp_ref,

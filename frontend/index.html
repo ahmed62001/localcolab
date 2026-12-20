@@ -10,7 +10,7 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="#dashboard" aria-label="LocalColab home">
+      <a class="brand" href="#page-dashboard" aria-label="LocalColab home">
         <span class="brand-mark">LC</span>
         <span><b>LocalColab</b><small>LOCAL GPU BRIDGE</small></span>
       </a>
@@ -26,7 +26,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="privacy-card"><span class="privacy-dot"></span><div><b data-i18n="localOnly">Local access only</b><small data-i18n="privateTunnel">Private SSH · No public tunnel</small></div></div>
-        <div class="sidebar-foot">v2.0.0 <span>·</span> MIT</div>
+        <div class="sidebar-foot">v2.1.0 <span>·</span> MIT</div>
       </div>
     </aside>
 
@@ -98,11 +98,12 @@
                 <div class="option-meta"><span class="summary-icon">▤</span><div><b data-i18n="parallelOption">Parallel requests</b><small data-i18n="parallelOptionHelp">Concurrent requests (not context); AUTO scales to fit</small></div></div>
                 <select id="parallel-requests" aria-label="Parallel requests"><option value="AUTO">AUTO</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
               </div>
+              <div class="per-slot-hint" id="per-slot-context"></div>
             </div>
             <button class="button button-primary button-wide" id="start-session"><span>↗</span><span data-i18n="startSession">Start session</span></button>
             <p class="microcopy" data-i18n="computeNotice">Starting a session allocates Google Colab compute. It is never started during setup or testing.</p>
           </article>
-          <aside class="panel progress-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="sessionProgress">SESSION PROGRESS</p><h2 data-i18n="startupTimeline">Startup timeline</h2></div><span class="progress-percent" id="progress-percent">0%</span></div><div class="large-progress"><div id="large-progress-fill"></div></div><p class="progress-message" id="progress-message" data-i18n="waitingStart">Waiting to start…</p><div class="timeline" id="timeline"><div class="timeline-item"><i></i><span data-i18n="gpuProvision">Provision GPU</span><small>—</small></div><div class="timeline-item"><i></i><span data-i18n="buildRuntime">Build / restore llama.cpp</span><small>—</small></div><div class="timeline-item"><i></i><span data-i18n="downloadModel">Download model to Colab</span><small>—</small></div><div class="timeline-item"><i></i><span data-i18n="openTunnel">Open private SSH tunnel</span><small>—</small></div></div><div class="progress-note"><span>ⓘ</span><p data-i18n="longOps">GPU allocation, builds and downloads can take time. Progress and logs stay visible here.</p></div></aside>
+          <aside class="panel progress-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="sessionProgress">SESSION PROGRESS</p><h2 data-i18n="startupTimeline">Startup timeline</h2></div><span class="progress-percent" id="progress-percent">0%</span></div><div class="large-progress"><div id="large-progress-fill"></div></div><p class="progress-message" id="progress-message" data-i18n="waitingStart">Waiting to start…</p><div class="timeline" id="timeline"><div class="timeline-item" data-step="provision"><i></i><span data-i18n="gpuProvision">Provision GPU</span><small>0%</small></div><div class="timeline-item" data-step="build"><i></i><span data-i18n="buildRuntime">Build / restore llama.cpp</span><small>0%</small></div><div class="timeline-item" data-step="model"><i></i><span data-i18n="downloadModel">Download model to Colab</span><small>0%</small></div><div class="timeline-item" data-step="tunnel"><i></i><span data-i18n="openTunnel">Open private SSH tunnel</span><small>0%</small></div></div><div class="progress-note"><span>ⓘ</span><p data-i18n="longOps">GPU allocation, builds and downloads can take time. Progress and logs stay visible here.</p></div></aside>
         </div>
       </section>
 
@@ -110,12 +111,13 @@
         <div class="page-heading"><div><p class="eyebrow" data-i18n="connect">CONNECT</p><h1 data-i18n="connectionTitle">Your local API endpoint.</h1><p class="subheading" data-i18n="connectionSubtitle">Use these credentials in any OpenAI-compatible app running on this device.</p></div></div>
         <div class="content-grid connection-grid">
           <article class="panel connection-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="endpoint">ENDPOINT</p><h2 data-i18n="apiCredentials">API credentials</h2></div><span class="status-pill status-private">⌁ <span data-i18n="localOnly">Local only</span></span></div>
-            <label class="field-label" data-i18n="baseUrl">BASE URL</label><div class="copy-field"><code id="base-url">http://127.0.0.1:8765/v1</code><button class="copy-btn" data-copy="base-url" aria-label="Copy base URL">▢</button></div>
-            <label class="field-label" data-i18n="apiKey">API KEY</label><div class="copy-field"><code id="api-key">••••••••••••••••••••••••</code><button class="copy-btn" data-copy="api-key" aria-label="Copy API key">▢</button></div>
+            <label class="field-label" data-i18n="baseUrl">BASE URL</label><div class="copy-field"><code id="base-url">http://127.0.0.1:8765/v1</code><button class="copy-btn" type="button" data-copy="base-url" aria-label="Copy base URL" data-i18n="copy">Copy</button></div>
+            <label class="field-label" data-i18n="modelId">MODEL ID</label><div class="copy-field"><code id="model-id">—</code><button class="copy-btn" id="copy-model-id" type="button" data-copy="model-id" aria-label="Copy model ID" data-i18n="copy" disabled>Copy</button></div>
+            <label class="field-label" data-i18n="apiKey">API KEY</label><div class="copy-field"><code id="api-key">••••••••••••••••••••••••</code><button class="copy-btn" type="button" data-copy="api-key" aria-label="Copy API key" data-i18n="copy">Copy</button></div>
             <div class="key-actions"><button class="text-button" id="reveal-key" data-i18n="revealKey">Show key</button><button class="text-button danger-text" id="rotate-key" data-i18n="rotateKey">Rotate API key</button></div>
             <div class="divider"></div><div class="endpoint-meta"><div><span data-i18n="tunnelStatus">TUNNEL STATUS</span><b id="tunnel-status">Disconnected</b></div><div><span data-i18n="authStatus">COLAB AUTH</span><b id="connection-auth">Signed out</b></div></div>
           </article>
-          <article class="panel code-panel"><p class="eyebrow" data-i18n="quickSetup">QUICK SETUP</p><h2 data-i18n="useWithTools">Use with your tools</h2><p class="panel-copy" data-i18n="envHelp">Add the Base URL and API key to your OpenAI-compatible client.</p><div class="code-window"><div class="code-top"><span>Python / OpenAI SDK</span><button class="copy-btn" data-copy-text="from openai import OpenAI\nclient = OpenAI(base_url='http://127.0.0.1:8765/v1', api_key='YOUR_LOCALCOLAB_KEY')">▢</button></div><pre><code>from openai import OpenAI
+          <article class="panel code-panel"><p class="eyebrow" data-i18n="quickSetup">QUICK SETUP</p><h2 data-i18n="useWithTools">Use with your tools</h2><p class="panel-copy" data-i18n="envHelp">Add the Base URL and API key to your OpenAI-compatible client.</p><div class="code-window"><div class="code-top"><span>Python / OpenAI SDK</span><button class="copy-btn" type="button" data-copy-text="from openai import OpenAI\nclient = OpenAI(base_url='http://127.0.0.1:8765/v1', api_key='YOUR_LOCALCOLAB_KEY')" aria-label="Copy Python snippet" data-i18n="copy">Copy</button></div><pre><code>from openai import OpenAI
 
 client = OpenAI(
     base_url="http://127.0.0.1:8765/v1",
@@ -143,7 +145,7 @@ client = OpenAI(
         </div>
       </section>
 
-      <footer class="footer"><span>LocalColab <span>·</span> v2.0.0</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
+      <footer class="footer"><span>LocalColab <span>·</span> v2.1.0</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
     </main>
   </div>
   <div class="unlock-overlay" id="admin-unlock" hidden role="dialog" aria-modal="true" aria-labelledby="unlock-title">

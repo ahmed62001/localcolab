@@ -215,3 +215,117 @@ def test_openai_streaming_body_limit_blocks_chunked_overflow(client, monkeypatch
         headers={"Authorization": f"Bearer {store.get('api_key')}", "content-type": "application/json"},
     )
     assert resp.status_code == 413
+
+
+def test_upstream_400_context_error_surfaced_verbatim_non_streaming_and_streaming(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    upstream_msg = "request (18234 tokens) exceeds the available context size (16384 tokens), try increasing it"
+    upstream_err = {
+        "error": {
+            "code": 400,
+            "message": upstream_msg,
+            "type": "exceed_context_size_error",
+            "n_prompt_tokens": 18234,
+            "n_ctx": 16384,
+        }
+    }
+
+    async def fake_upstream(request):
+        def handler(req):
+            return httpx.Response(400, json=upstream_err)
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(openai_module, "_upstream", fake_upstream)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.store.replace_session({"status": "running"})
+        headers = {"Authorization": f"Bearer {store.get('api_key')}"}
+
+        r_non_stream = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+            headers=headers,
+        )
+        assert r_non_stream.status_code == 400
+        assert r_non_stream.json()["error"]["message"] == upstream_msg
+        assert r_non_stream.json()["error"]["type"] == "exceed_context_size_error"
+
+        r_stream = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "hi"}], "stream": True},
+            headers=headers,
+        )
+        assert r_stream.status_code == 400
+        assert r_stream.json()["error"]["message"] == upstream_msg
+
+        log_messages = [e.get("message", "") for e in c.app.state.events.history if e.get("type") == "log"]
+        assert any("HTTP 400" in m and upstream_msg in m for m in log_messages)
+
+
+def test_cancelled_stream_closes_upstream_and_frees_slot(tmp_path, monkeypatch):
+    import asyncio
+
+    closed = {"count": 0}
+    call_idx = {"n": 0}
+
+    class TrackedStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'
+            await asyncio.sleep(0.05)
+            yield b'data: [DONE]\n\n'
+
+        async def aclose(self):
+            closed["count"] += 1
+
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+
+    async def fake_upstream(request):
+        def handler(req):
+            call_idx["n"] += 1
+            if call_idx["n"] == 1:
+                return httpx.Response(200, stream=TrackedStream(), headers={"content-type": "text/event-stream"})
+            return httpx.Response(200, json={
+                "id": "chatcmpl-after-cancel",
+                "object": "chat.completion",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            })
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(openai_module, "_upstream", fake_upstream)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.store.replace_session({"status": "running"})
+        headers = {"Authorization": f"Bearer {store.get('api_key')}"}
+
+        # Start streaming and cancel after first chunk
+        with c.stream(
+            "POST",
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "hi"}], "stream": True},
+            headers=headers,
+        ) as resp:
+            assert resp.status_code == 200
+            first = next(resp.iter_bytes())
+            assert b"hi" in first
+        assert closed["count"] >= 1
+        assert openai_module._v1_queue is not None and openai_module._v1_queue.qsize() == 0
+
+        # Subsequent request succeeds immediately
+        after = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "next"}], "stream": False},
+            headers=headers,
+        )
+        assert after.status_code == 200
+        assert after.json()["choices"][0]["message"]["content"] == "ok"
+        assert openai_module._v1_queue.qsize() == 0
+
+
+def test_state_connection_includes_model_id(client):
+    c, store = client
+    store.replace_session({"repo_id": None})
+    assert c.get("/api/state").json()["connection"]["model_id"] is None
+
+    store.replace_session({"repo_id": "Qwen/Qwen3.5-9B-GGUF"})
+    assert c.get("/api/state").json()["connection"]["model_id"] == "Qwen3.5-9B-GGUF"

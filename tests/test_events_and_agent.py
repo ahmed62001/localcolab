@@ -71,6 +71,24 @@ def test_agent_runtime_reduces_concurrency_before_context(tmp_path, monkeypatch)
         handle.truncate(8 * 1024 ** 3)
     parallel_large, context_large, _ = namespace["choose_runtime"](large_model, 16, 15)
 
-    assert parallel_small == 4
-    assert parallel_medium == 2 and context_medium == context_small
-    assert parallel_large == 1 and context_large < context_medium
+    # On 16 GB VRAM, AUTO caps parallel so every slot gets >= 32768 tokens.
+    assert parallel_small == 1 and context_small == 32768
+    assert parallel_medium == 1 and context_medium == 32768
+    assert parallel_large == 1 and context_large == 32768
+    assert context_small // parallel_small >= 32768
+    assert context_medium // parallel_medium >= 32768
+    assert context_large // parallel_large >= 32768
+
+    # On 24 GB VRAM with a small model, AUTO allows 2 parallel slots at 65536 ctx (32768/slot).
+    parallel_l4, context_l4, _ = namespace["choose_runtime"](small_model, 24, 22)
+    assert parallel_l4 == 2 and context_l4 == 65536
+    assert context_l4 // parallel_l4 >= 32768
+
+
+def test_agent_output_parser_preserves_step_progress():
+    event = AgentOutputParser.parse_line(
+        'LOCALCOLAB_EVENT={"phase":"downloading_model","progress":81,"step_progress":65,"message":"Downloading (65%)"}'
+    )
+    assert event["phase"] == "downloading_model"
+    assert event["step_progress"] == 65
+    assert event["progress"] == 81

@@ -22,7 +22,8 @@ _DEFAULT: dict[str, Any] = {
     "session": {
         "status": "idle", "session_name": None, "gpu": None, "repo_id": None,
         "filename": None, "started_at": None, "last_activity": None,
-        "error": None, "progress": 0, "message": "Ready", "idle_warning": False,
+        "error": None, "progress": 0, "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0},
+        "message": "Ready", "idle_warning": False,
         "gpu_name": None, "vram_total_gb": None, "vram_free_gb": None,
         "generation_speed": 0.0, "request_count": 0, "token_count": 0,
     },

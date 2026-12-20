@@ -99,8 +99,29 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
 
     auto_fn = _load({"context_size": "AUTO", "parallel_requests": "AUTO"})
     auto_parallel, auto_ctx, _ = auto_fn(model_file, 24.0, 22.0)
-    assert auto_parallel == 4
-    assert auto_ctx == 32768
+    assert auto_parallel == 2
+    assert auto_ctx == 65536
+    assert auto_ctx // auto_parallel >= 32768
+
+    # T4 (15 GB) with ~5.5 GB Q4_K_M model: must prefer parallel 1 with full 32768 ctx
+    t4_model = tmp_path / "model-9b.gguf"
+    with t4_model.open("wb") as fh:
+        fh.seek(int(5.5 * GiB) - 1)
+        fh.write(b"\0")
+    t4_parallel, t4_ctx, _ = auto_fn(t4_model, 15.0, 14.5)
+    assert t4_parallel == 1
+    assert t4_ctx == 32768
+    assert t4_ctx // t4_parallel >= 32768
+
+    # L4 (24 GB) with ~5.5 GB model: per-slot must remain >= 32768
+    l4_parallel, l4_ctx, _ = auto_fn(t4_model, 24.0, 22.0)
+    assert l4_ctx // l4_parallel >= 32768
+
+    # Manual 32k + AUTO parallel: must use parallel 1 so per-slot stays 32768
+    manual_32k_auto_p = _load({"context_size": "32k", "parallel_requests": "AUTO"})
+    p32, c32, _ = manual_32k_auto_p(t4_model, 24.0, 22.0)
+    assert p32 == 1
+    assert c32 == 32768
 
     manual_64k = _load({"context_size": "64k", "parallel_requests": "1"})
     p, c, _ = manual_64k(model_file, 24.0, 22.0)
@@ -115,7 +136,7 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
     manual_p4 = _load({"context_size": "AUTO", "parallel_requests": "4"})
     p, c, _ = manual_p4(model_file, 15.0, 1.0)
     assert p == 4
-    assert c == 16384
+    assert c == 32768
 
 
 def test_patch_settings_validates_runtime_options(tmp_path):

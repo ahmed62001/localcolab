@@ -129,3 +129,56 @@ def test_build_cache_integrity_detects_tampering(tmp_path, monkeypatch):
     assert sm._verify_build_cache_integrity() is True
     cache_file.write_bytes(b"tampered-archive-bytes")
     assert sm._verify_build_cache_integrity() is False
+
+
+def test_step_progress_tracks_honest_states_and_real_percentages(tmp_path):
+    async def run():
+        store = StateStore(tmp_path / "state.json")
+        events = EventBus()
+        manager = SessionManager(FakeCLI([]), FakeAuth(), FakeTunnel(), store, events)
+
+        assert store.get("session", "step_progress") == {
+            "provision": 0, "build": 0, "model": 0, "tunnel": 0
+        }
+
+        await manager.emit("provisioning", "Requesting GPU")
+        assert store.get("session", "step_progress") == {
+            "provision": 50, "build": 0, "model": 0, "tunnel": 0
+        }
+        assert store.get("session", "progress") == 12
+
+        await manager._cli_line(
+            'LOCALCOLAB_EVENT={"phase":"downloading_build","progress":38,"step_progress":40,"message":"Downloading build (40%)"}'
+        )
+        assert store.get("session", "step_progress") == {
+            "provision": 100, "build": 40, "model": 0, "tunnel": 0
+        }
+        assert store.get("session", "progress") == 35
+
+        await manager._cli_line(
+            'LOCALCOLAB_EVENT={"phase":"downloading_model","progress":81,"step_progress":65,"message":"Downloading model (65%)"}'
+        )
+        assert store.get("session", "step_progress") == {
+            "provision": 100, "build": 100, "model": 65, "tunnel": 0
+        }
+        assert store.get("session", "progress") == 66
+
+        await manager.emit("connecting_tunnel", "Opening tunnel")
+        assert store.get("session", "step_progress") == {
+            "provision": 100, "build": 100, "model": 100, "tunnel": 50
+        }
+        assert store.get("session", "progress") == 88
+
+        await manager.emit("running", "Ready")
+        assert store.get("session", "step_progress") == {
+            "provision": 100, "build": 100, "model": 100, "tunnel": 100
+        }
+        assert store.get("session", "progress") == 100
+
+        await manager.emit("idle", "Stopped")
+        assert store.get("session", "step_progress") == {
+            "provision": 0, "build": 0, "model": 0, "tunnel": 0
+        }
+        assert store.get("session", "progress") == 0
+
+    asyncio.run(run())

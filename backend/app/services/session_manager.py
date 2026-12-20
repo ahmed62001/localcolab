@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 import secrets
 import uuid
@@ -18,7 +19,7 @@ from app.config import settings
 from app.core.events import EventBus
 from app.core.history import HistoryStore, extract_quantization
 from app.core.state import StateStore, utc_now
-from app.services.build_manager import PINNED_RELEASES, cache_paths_for_arch, resolve_local_cache
+from app.services.build_manager import BuildManager, PINNED_RELEASES, cache_paths_for_arch, resolve_local_cache
 from app.tunnel.ssh import SSHTunnel
 
 
@@ -89,13 +90,31 @@ def _record_build_cache_metadata(gpu_arch: str, build_source: str, archive_sha25
     path.chmod(0o600)
 
 
+_HARMLESS_HF_TOKEN_PATTERNS = (
+    "secret `hf_token` does not exist",
+    "secret 'hf_token' does not exist",
+    "secret hf_token does not exist",
+    "create a token in your settings tab",
+    "reuse this secret in all of your notebooks",
+    "authentication is recommended but still optional to access public models",
+    "unauthenticated requests to the hf hub",
+)
+
+
+def _is_harmless_hf_token_warning(line: str) -> bool:
+    low = (line or "").lower()
+    return any(pat in low for pat in _HARMLESS_HF_TOKEN_PATTERNS)
+
+
 class SessionManager:
     def __init__(self, cli: ColabCLI, auth: AuthManager, tunnel: SSHTunnel,
                  store: StateStore, events: EventBus,
-                 history: HistoryStore | None = None) -> None:
+                 history: HistoryStore | None = None,
+                 builds: BuildManager | None = None) -> None:
         self.cli, self.auth, self.tunnel = cli, auth, tunnel
         self.store, self.events = store, events
         self.history = history
+        self.builds = builds
         self._lock = asyncio.Lock()
         self._monitor_task: asyncio.Task | None = None
         self._active_task: asyncio.Task | None = None
@@ -103,10 +122,54 @@ class SessionManager:
         self._last_build_info: dict[str, str] = {}
         self._current_history_id: str | None = None
 
-    async def emit(self, phase: str, message: str, progress: int | None = None) -> None:
-        patch: dict[str, Any] = {"status": phase, "message": message}
-        if progress is not None:
-            patch["progress"] = max(0, min(100, progress))
+    def _update_step_progress(self, phase: str, step_pct: int | None = None) -> tuple[dict[str, int], int]:
+        raw = self.store.get("session", "step_progress", default=None)
+        if isinstance(raw, dict):
+            p = {k: max(0, min(100, int(raw.get(k) or 0))) for k in ("provision", "build", "model", "tunnel")}
+        else:
+            p = {"provision": 0, "build": 0, "model": 0, "tunnel": 0}
+        clamped = max(0, min(100, int(step_pct))) if step_pct is not None else None
+        if phase in {"idle", "error", "stopping"}:
+            p = {"provision": 0, "build": 0, "model": 0, "tunnel": 0}
+        elif phase == "provisioning":
+            p = {"provision": clamped if clamped is not None else max(p["provision"], 50), "build": 0, "model": 0, "tunnel": 0}
+        elif phase in {"bootstrapping", "inspecting_gpu", "gpu_ready"}:
+            p["provision"] = 100
+        elif phase in {"restoring_build", "downloading_build", "building"}:
+            p["provision"] = 100
+            p["build"] = clamped if clamped is not None else max(p["build"], 50)
+        elif phase in {"selecting_quant", "downloading_model"}:
+            p["provision"] = 100
+            p["build"] = 100
+            p["model"] = clamped if clamped is not None else max(p["model"], 50)
+        elif phase in {"starting_server", "saving_build"}:
+            p["provision"] = 100
+            p["build"] = 100
+            p["model"] = 100
+        elif phase == "connecting_tunnel":
+            p["provision"] = 100
+            p["build"] = 100
+            p["model"] = 100
+            p["tunnel"] = clamped if clamped is not None else max(p["tunnel"], 50)
+        elif phase == "running":
+            p = {"provision": 100, "build": 100, "model": 100, "tunnel": 100}
+        overall = round((p["provision"] + p["build"] + p["model"] + p["tunnel"]) / 4)
+        return p, overall
+
+    async def emit(self, phase: str, message: str, progress: int | None = None,
+                   step_progress: int | None = None) -> None:
+        steps, overall = self._update_step_progress(phase, step_progress)
+        patch: dict[str, Any] = {
+            "status": phase,
+            "message": message,
+            "step_progress": steps,
+            "progress": overall if progress is None or phase in {
+                "idle", "error", "stopping", "provisioning", "bootstrapping",
+                "inspecting_gpu", "gpu_ready", "restoring_build", "downloading_build",
+                "building", "selecting_quant", "downloading_model", "starting_server",
+                "saving_build", "connecting_tunnel", "running",
+            } else max(0, min(100, progress)),
+        }
         self.store.replace_session(patch)
         await self.events.publish({"type": "session", **patch})
 
@@ -114,7 +177,9 @@ class SessionManager:
         parsed = AgentOutputParser.parse_line(line)
         if parsed:
             if "remote_log" in parsed:
-                await self.events.publish({"type": "log", "level": "info", "message": parsed["remote_log"][:400]})
+                msg = parsed["remote_log"][:400]
+                if not _is_harmless_hf_token_warning(msg):
+                    await self.events.publish({"type": "log", "level": "info", "message": msg})
                 return
             if "result" in parsed:
                 result = parsed["result"]
@@ -130,10 +195,101 @@ class SessionManager:
                 })
                 await self.events.publish({"type": "metrics", **result})
                 return
-            await self.emit(parsed.get("phase", "working"), parsed.get("message", "Working"), parsed.get("progress"))
+            await self.emit(
+                parsed.get("phase", "working"),
+                parsed.get("message", "Working"),
+                parsed.get("progress"),
+                parsed.get("step_progress"),
+            )
             return
-        if line:
+        if line and not _is_harmless_hf_token_warning(line):
             await self.events.publish({"type": "log", "level": "info", "message": line[:400]})
+
+    async def _save_build_cache(self, session_name: str, gpu: str) -> bool:
+        """Persist the llama.cpp build archive locally, streaming pinned builds to avoid CLI RAM spikes."""
+        built_arch = (self._last_build_info.get("gpu_arch") or "").strip().lower()
+        build_source = (self._last_build_info.get("build_source") or "").strip().lower()
+        target_arch = built_arch or (PINNED_RELEASES[gpu]["arch"] if gpu in PINNED_RELEASES else "")
+
+        if build_source == "cache" and target_arch and resolve_local_cache(target_arch) is not None:
+            return True
+
+        try:
+            settings.cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        except OSError as exc:
+            await self.events.publish({
+                "type": "log",
+                "level": "warning",
+                "message": f"The llama.cpp build is running, but its local cache copy could not be saved (cache directory error: {exc}).",
+            })
+            return False
+
+        if build_source == "pinned-release" and gpu in PINNED_RELEASES:
+            if resolve_local_cache(PINNED_RELEASES[gpu]["arch"]) is not None:
+                return True
+            builds = self.builds or BuildManager()
+            try:
+                await builds.download_pinned_build(gpu, self.events)
+                return True
+            except Exception as exc:
+                await self.events.publish({
+                    "type": "log",
+                    "level": "warning",
+                    "message": f"The llama.cpp build is running, but its local cache copy could not be saved: {exc}",
+                })
+                return False
+
+        if built_arch:
+            dest_archive, dest_sha, dest_meta = cache_paths_for_arch(built_arch)
+        else:
+            dest_archive = settings.build_cache
+            dest_sha = _build_cache_checksum_path()
+            dest_meta = settings.build_cache_metadata
+        part_path = dest_archive.with_name(f".{dest_archive.name}.part")
+        try:
+            download = await self.cli.run(
+                "download", "-s", session_name,
+                "/content/localcolab/llama-build.tar.gz",
+                str(part_path), timeout=600,
+                on_line=self._cli_line,
+            )
+            if not download.ok or not part_path.exists() or part_path.stat().st_size == 0:
+                if download.returncode in (-9, 137):
+                    reason = f"exit code {download.returncode} (process killed / out of memory)"
+                elif not download.ok:
+                    tail = next((ln.strip() for ln in reversed((download.stdout or "").splitlines()) if ln.strip()), "")
+                    reason = f"exit code {download.returncode}" + (f": {tail[:240]}" if tail else "")
+                else:
+                    reason = "downloaded file is empty"
+                part_path.unlink(missing_ok=True)
+                await self.events.publish({
+                    "type": "log",
+                    "level": "warning",
+                    "message": f"The llama.cpp build is running, but its local cache copy could not be saved ({reason}).",
+                })
+                return False
+            os.replace(part_path, dest_archive)
+            dest_archive.chmod(0o600)
+            digest = _sha256_file(dest_archive)
+            dest_sha.write_text(f"{digest}\n", encoding="ascii")
+            dest_sha.chmod(0o600)
+            metadata = {
+                "gpu_arch": built_arch,
+                "build_source": self._last_build_info.get("build_source", ""),
+                "archive_sha256": digest,
+                "llama_cpp_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+            }
+            dest_meta.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+            dest_meta.chmod(0o600)
+            return True
+        except OSError as exc:
+            part_path.unlink(missing_ok=True)
+            await self.events.publish({
+                "type": "log",
+                "level": "warning",
+                "message": f"The llama.cpp build is running, but its local cache copy could not be saved ({exc}).",
+            })
+            return False
 
     async def _create_gpu_session(self) -> tuple[str, str]:
         session_name = "localcolab-" + uuid.uuid4().hex[:8]
@@ -259,34 +415,7 @@ class SessionManager:
                 raise SessionError("The Colab Agent failed. Review the live logs for the failed step.")
             # The archive is built remotely and saved locally for future Colab sessions.
             await self.emit("saving_build", "Saving the llama.cpp build archive to the local cache volume.", 94)
-            settings.cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            built_arch = (self._last_build_info.get("gpu_arch") or "").strip().lower()
-            if built_arch:
-                dest_archive, dest_sha, dest_meta = cache_paths_for_arch(built_arch)
-            else:
-                dest_archive = settings.build_cache
-                dest_sha = _build_cache_checksum_path()
-                dest_meta = settings.build_cache_metadata
-            download = await self.cli.run("download", "-s", session_name,
-                                          "/content/localcolab/llama-build.tar.gz",
-                                          str(dest_archive), timeout=600,
-                                          on_line=self._cli_line)
-            if not download.ok or not dest_archive.exists() or dest_archive.stat().st_size == 0:
-                await self.events.publish({"type": "log", "level": "warning",
-                                           "message": "The llama.cpp build is running, but its local cache copy could not be saved."})
-            else:
-                dest_archive.chmod(0o600)
-                digest = _sha256_file(dest_archive)
-                dest_sha.write_text(f"{digest}\n", encoding="ascii")
-                dest_sha.chmod(0o600)
-                metadata = {
-                    "gpu_arch": built_arch,
-                    "build_source": self._last_build_info.get("build_source", ""),
-                    "archive_sha256": digest,
-                    "llama_cpp_commit": "1579b02545274244eb159d204218d8dfab37baf0",
-                }
-                dest_meta.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-                dest_meta.chmod(0o600)
+            await self._save_build_cache(session_name, gpu)
             await self.emit("connecting_tunnel", "Opening the private SSH port forward to llama-server.", 96)
             await self.tunnel.start(session_name)
             now = utc_now()
@@ -294,6 +423,7 @@ class SessionManager:
                 "status": "running", "session_name": session_name, "gpu": gpu,
                 "repo_id": repo_id, "filename": self.store.get("session", "filename") or filename, "started_at": now,
                 "last_activity": now, "error": None, "progress": 100,
+                "step_progress": {"provision": 100, "build": 100, "model": 100, "tunnel": 100},
                 "message": "Model is ready. Connect with the local Base URL and API key.",
                 "idle_warning": False,
             })
@@ -341,11 +471,13 @@ class SessionManager:
                 self.store.replace_session({"status": "error", "error": str(exc)[:500],
                                             "message": "Session startup failed. The Colab runtime may still be allocated; "
                                                        "use Stop to release it.",
-                                            "progress": 0})
+                                            "progress": 0,
+                                            "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0}})
             else:
                 self.store.replace_session({"status": "error", "error": str(exc)[:500],
                                             "message": "Session startup failed. Colab runtime released.",
-                                            "progress": 0})
+                                            "progress": 0,
+                                            "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0}})
             await self.events.publish({"type": "session", "status": "error",
                                        "message": "Session startup failed. " + str(exc)[:300]})
 
@@ -402,7 +534,9 @@ class SessionManager:
                 self._current_history_id = None
             keep = {"status": "idle", "session_name": None, "gpu": None,
                     "repo_id": current.get("repo_id"), "filename": current.get("filename"),
-                    "error": None, "progress": 0, "message": "Session stopped. Local cache and sign-in were preserved.",
+                    "error": None, "progress": 0,
+                    "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0},
+                    "message": "Session stopped. Local cache and sign-in were preserved.",
                     "idle_warning": False, "gpu_name": None, "vram_total_gb": None, "vram_free_gb": None}
             self.store.replace_session(keep)
             await self.events.publish({"type": "session", "status": "idle", "message": keep["message"]})
@@ -467,6 +601,7 @@ class SessionManager:
                     "gpu": None,
                     "error": None,
                     "progress": 0,
+                    "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0},
                     "message": "Session terminated and removed from history.",
                     "idle_warning": False,
                     "gpu_name": None,

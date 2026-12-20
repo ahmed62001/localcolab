@@ -214,7 +214,8 @@ async def lifespan(app: FastAPI):
     cli = ColabCLI()
     auth = AuthManager(cli, store, events)
     tunnel = SSHTunnel(cli, events)
-    manager = SessionManager(cli, auth, tunnel, store, events, history=history)
+    builds = BuildManager()
+    manager = SessionManager(cli, auth, tunnel, store, events, history=history, builds=builds)
     persisted_status = store.get("session", "status")
     if persisted_status in {"running", "provisioning", "bootstrapping", "building", "downloading_model", "connecting_tunnel"}:
         store.replace_session({
@@ -230,7 +231,7 @@ async def lifespan(app: FastAPI):
     app.state.tunnel = tunnel
     app.state.manager = manager
     app.state.hf = HuggingFaceService()
-    app.state.builds = BuildManager()
+    app.state.builds = builds
     app.state.admin_token = admin_token
     app.state.require_ui_auth = os.getenv("LOCALCOLAB_REQUIRE_UI_AUTH", "").strip().lower() in {"1", "true", "yes"}
     app.state.admin_sessions = {}
@@ -241,7 +242,7 @@ async def lifespan(app: FastAPI):
         await auth.cancel()
 
 
-app = FastAPI(title="LocalColab", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="LocalColab", version="2.1.0", lifespan=lifespan)
 allowed_hosts = _parse_allowed_hosts()
 app.add_middleware(LocalAccessGuard, allowed_hosts=allowed_hosts)
 app.include_router(openai_router)
@@ -303,20 +304,29 @@ async def get_state(request: Request):
     session = state["session"]
     validated_host = getattr(request.state, "validated_host", None) or f"127.0.0.1:{settings.public_port}"
     scheme = "https" if request.url.scheme == "https" else "http"
+    build_statuses = (
+        request.app.state.builds.get_build_statuses()
+        if getattr(request.app.state, "builds", None) is not None
+        else BuildManager().get_build_statuses()
+    )
+    any_verified_build = any(item.get("verified") for item in build_statuses)
+    legacy_cached = settings.build_cache.exists()
+    legacy_bytes = settings.build_cache.stat().st_size if legacy_cached else 0
+    cached_bytes = legacy_bytes or sum(int(item.get("size_bytes") or 0) for item in build_statuses if item.get("verified"))
     return {
         "auth": await request.app.state.auth.status(),
         "session": session,
         "settings": state["settings"],
         "connection": {
             "base_url": f"{scheme}://{validated_host}/v1",
+            "model_id": (session["repo_id"].split("/")[-1] if session.get("repo_id") else None),
             "api_key": None,
             "api_key_configured": bool(state.get("api_key")),
             "tunnel_status": "connected" if request.app.state.tunnel.process and request.app.state.tunnel.process.returncode is None else "disconnected",
         },
-        "cache": {"build_cached": settings.build_cache.exists(),
-                  "build_cache_bytes": settings.build_cache.stat().st_size if settings.build_cache.exists() else 0},
-        "builds": (request.app.state.builds.get_build_statuses()
-                   if getattr(request.app.state, "builds", None) is not None else BuildManager().get_build_statuses()),
+        "cache": {"build_cached": legacy_cached or any_verified_build,
+                  "build_cache_bytes": cached_bytes},
+        "builds": build_statuses,
         "cli_available": request.app.state.cli.available(),
         "ui_auth_required": _admin_auth_required(request.app),
     }

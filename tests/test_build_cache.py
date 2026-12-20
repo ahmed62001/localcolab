@@ -95,3 +95,105 @@ async def test_explicit_gpu_tiers_are_attempted_only_when_enabled(tmp_path, monk
     with pytest.raises(sm.SessionError):
         await manager._create_gpu_session()
     assert attempts == ["G4", "A100"]
+
+
+@pytest.mark.asyncio
+async def test_save_build_cache_pinned_release_streams_and_surfaces_error(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setattr(type(settings), "cache_dir", property(lambda self: cache_dir), raising=False)
+    monkeypatch.setattr(type(settings), "build_cache", property(lambda self: cache_dir / "llama-build.tar.gz"), raising=False)
+    monkeypatch.setattr(type(settings), "build_cache_metadata", property(lambda self: cache_dir / "llama-build.metadata.json"), raising=False)
+
+    cli_calls = []
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            cli_calls.append(args)
+            return sm.CommandResult(0, "")
+
+    class OkBuilds:
+        def __init__(self):
+            self.tiers = []
+        async def download_pinned_build(self, tier, events):
+            self.tiers.append(tier)
+            return {"tier": tier, "verified": True}
+
+    store = StateStore(path=tmp_path / "state.json")
+    events = EventBus()
+    ok_builds = OkBuilds()
+    manager = sm.SessionManager(FakeCLI(), None, None, store, events, builds=ok_builds)
+    manager._last_build_info = {"gpu_arch": "sm75", "build_source": "pinned-release"}
+    assert await manager._save_build_cache("s1", "T4") is True
+    assert ok_builds.tiers == ["T4"]
+    assert cli_calls == []
+
+    class FailBuilds:
+        async def download_pinned_build(self, tier, events):
+            raise RuntimeError("permission denied writing /cache")
+
+    events_fail = EventBus()
+    manager_fail = sm.SessionManager(FakeCLI(), None, None, store, events_fail, builds=FailBuilds())
+    manager_fail._last_build_info = {"gpu_arch": "sm75", "build_source": "pinned-release"}
+    assert await manager_fail._save_build_cache("s1", "T4") is False
+    warnings = [e["message"] for e in events_fail.history if e.get("level") == "warning"]
+    assert any("permission denied writing /cache" in m for m in warnings)
+
+
+@pytest.mark.asyncio
+async def test_save_build_cache_source_build_atomic_and_oom_error(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    cache_dir = tmp_path / "cache"
+    monkeypatch.setattr(type(settings), "cache_dir", property(lambda self: cache_dir), raising=False)
+    monkeypatch.setattr(type(settings), "build_cache", property(lambda self: cache_dir / "llama-build.tar.gz"), raising=False)
+    monkeypatch.setattr(type(settings), "build_cache_metadata", property(lambda self: cache_dir / "llama-build.metadata.json"), raising=False)
+
+    class OkDownloadCLI:
+        async def run(self, *args, **kwargs):
+            dest = Path(args[4])
+            dest.write_bytes(b"fake-tar-gz-bytes")
+            return sm.CommandResult(0, "downloaded")
+
+    store = StateStore(path=tmp_path / "state.json")
+    events = EventBus()
+    manager = sm.SessionManager(OkDownloadCLI(), None, None, store, events)
+    manager._last_build_info = {"gpu_arch": "sm80", "build_source": "source-build"}
+    assert await manager._save_build_cache("s1", "A100") is True
+    assert (cache_dir / "llama-build-sm80.tar.gz").exists()
+    assert (cache_dir / "llama-build-sm80.tar.gz.sha256").exists()
+    assert (cache_dir / "llama-build-sm80.metadata.json").exists()
+    assert not (cache_dir / ".llama-build-sm80.tar.gz.part").exists()
+
+    class OomDownloadCLI:
+        async def run(self, *args, **kwargs):
+            dest = Path(args[4])
+            dest.write_bytes(b"partial")
+            return sm.CommandResult(137, "Killed")
+
+    events_oom = EventBus()
+    manager_oom = sm.SessionManager(OomDownloadCLI(), None, None, store, events_oom)
+    manager_oom._last_build_info = {"gpu_arch": "sm80", "build_source": "source-build"}
+    assert await manager_oom._save_build_cache("s1", "A100") is False
+    assert not (cache_dir / ".llama-build-sm80.tar.gz.part").exists()
+    warnings = [e["message"] for e in events_oom.history if e.get("level") == "warning"]
+    assert any("137" in m and "out of memory" in m.lower() for m in warnings)
+
+
+@pytest.mark.asyncio
+async def test_cli_line_filters_harmless_hf_token_warning(tmp_path):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    store = StateStore(path=tmp_path / "state.json")
+    events = EventBus()
+    manager = sm.SessionManager(None, None, None, store, events)
+
+    await manager._cli_line("REMOTE_LOG=Warning: You are sending unauthenticated requests to the HF Hub.")
+    await manager._cli_line("The secret `HF_TOKEN` does not exist in your Colab secrets.")
+    await manager._cli_line("REMOTE_LOG=Real CUDA warning: low VRAM headroom")
+
+    logs = [e["message"] for e in events.history if e.get("type") == "log"]
+    assert logs == ["Real CUDA warning: low VRAM headroom"]
