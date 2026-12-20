@@ -2,7 +2,7 @@
 
 **Run a public GGUF model on a Google Colab GPU and expose it to local tools through an OpenAI-compatible API.** LocalColab is an independent community project; it is not an official Google product and is not affiliated with or endorsed by Google.
 
-> **Personal, interactive use only. Do not sell or share access to your Colab-backed endpoint.** LocalColab v1 intentionally has no public tunnel. Its UI and API are published to the host loopback interface only by default.
+> **Personal, interactive use only. Do not sell or share access to your Colab-backed endpoint.** LocalColab intentionally has no public tunnel. Its UI and API are published to the host loopback interface only by default.
 
 ## Quick start
 

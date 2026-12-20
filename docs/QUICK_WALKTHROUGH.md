@@ -1,4 +1,4 @@
-# LocalColab v1 — UI walkthrough
+# LocalColab — UI walkthrough
 
 ## 1. Start the app
 

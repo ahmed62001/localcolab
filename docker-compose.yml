@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: localcolab:1.0.0
+    image: localcolab:2.0.0
     container_name: localcolab
     restart: unless-stopped
     ports:

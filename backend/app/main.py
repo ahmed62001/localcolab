@@ -241,7 +241,7 @@ async def lifespan(app: FastAPI):
         await auth.cancel()
 
 
-app = FastAPI(title="LocalColab", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="LocalColab", version="2.0.0", lifespan=lifespan)
 allowed_hosts = _parse_allowed_hosts()
 app.add_middleware(LocalAccessGuard, allowed_hosts=allowed_hosts)
 app.include_router(openai_router)
