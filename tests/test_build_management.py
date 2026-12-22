@@ -73,42 +73,91 @@ def test_bootstrap_acquisition_order(tmp_path, monkeypatch):
     archive_bytes = _make_tar_bytes()
     archive_sha = hashlib.sha256(archive_bytes).hexdigest()
 
-    # 1. Verified local cache wins first
+    # 1. Pinned GPU (T4) tries in-Colab pinned release FIRST even when a valid local cache exists
     cached = tmp_path / "cached.tar.gz"
     cached.write_bytes(archive_bytes)
     ns = _load_bootstrap({
         "cached_archive": str(cached),
         "cached_archive_sha256": archive_sha,
         "cached_arch": "sm75",
+        "pinned_release": {
+            "arch": "sm75",
+            "url": "https://example.invalid/custom-sm75.tar.gz",
+            "size": len(archive_bytes),
+            "sha256": archive_sha,
+        },
         "llama_cpp_ref": bm.PINNED_COMMIT,
         "upload_build_to_drive": False,
     }, tmp_path)
-    binary, info = ns["build_server"]("Tesla T4")
-    assert binary.is_file()
-    assert info["build_source"] == "cache"
-    assert info["gpu_arch"] == "sm75"
-
-    # 2. Pinned GitHub release for T4 when no local cache
-    ns2 = _load_bootstrap({
-        "cached_archive": "",
-        "cached_archive_sha256": "",
-        "cached_arch": "",
-        "llama_cpp_ref": bm.PINNED_COMMIT,
-        "upload_build_to_drive": False,
-    }, tmp_path / "step2")
     called = {"pinned": None, "source": None}
-    ns2["_download_pinned_release"] = lambda tier: (
+    ns["_download_pinned_release"] = lambda tier: (
         called.__setitem__("pinned", tier) or (Path("/bin/true"), {"build_source": "pinned-release", "gpu_arch": "sm75"})
     )
-    ns2["_build_from_pinned_commit"] = lambda ref, gpu: (
-        called.__setitem__("source", gpu) or (Path("/bin/true"), {"build_source": "source-build", "gpu_arch": "a100"})
+    ns["_build_from_pinned_commit"] = lambda ref, gpu: (
+        called.__setitem__("source", gpu) or (Path("/bin/true"), {"build_source": "source-build", "gpu_arch": "t4"})
     )
-    _, info2 = ns2["build_server"]("Tesla T4")
-    assert info2["build_source"] == "pinned-release"
+    _, info = ns["build_server"]("Tesla T4")
+    assert info["build_source"] == "pinned-release"
     assert called["pinned"] == "T4"
     assert called["source"] is None
 
-    # 3. Google Drive copy for non-pinned GPU (A100) when enabled
+    # 2. _resolve_pinned_release prefers CONFIG["pinned_release"] when arch matches
+    resolved = ns["_resolve_pinned_release"]("T4", "sm75")
+    assert resolved["url"] == "https://example.invalid/custom-sm75.tar.gz"
+    assert resolved["sha256"] == archive_sha
+    assert resolved["size"] == len(archive_bytes)
+
+    # 3. Pinned GPU falls back to verified matching-arch cache ONLY on _PinnedDownloadError
+    ns_fb = _load_bootstrap({
+        "cached_archive": str(cached),
+        "cached_archive_sha256": archive_sha,
+        "cached_arch": "sm75",
+        "llama_cpp_ref": bm.PINNED_COMMIT,
+        "upload_build_to_drive": False,
+    }, tmp_path / "step_fb")
+    emitted_fb = []
+    ns_fb["emit"] = lambda phase, msg, progress=None, step_progress=None: emitted_fb.append((phase, msg))
+
+    def _fail_download(tier):
+        raise ns_fb["_PinnedDownloadError"]("network unreachable")
+
+    ns_fb["_download_pinned_release"] = _fail_download
+    binary_fb, info_fb = ns_fb["build_server"]("Tesla T4")
+    assert binary_fb.is_file()
+    assert info_fb["build_source"] == "cache"
+    assert info_fb["gpu_arch"] == "sm75"
+    assert any("Restoring local cache (download failed)" in msg for _, msg in emitted_fb)
+
+    # 3b. use_cached_fallback=True skips download and restores verified matching-arch cache directly
+    ns_fb2 = _load_bootstrap({
+        "cached_archive": str(cached),
+        "cached_archive_sha256": archive_sha,
+        "cached_arch": "sm75",
+        "use_cached_fallback": True,
+        "llama_cpp_ref": bm.PINNED_COMMIT,
+        "upload_build_to_drive": False,
+    }, tmp_path / "step_fb2")
+    emitted_fb2 = []
+    ns_fb2["emit"] = lambda phase, msg, progress=None, step_progress=None: emitted_fb2.append((phase, msg))
+    ns_fb2["_download_pinned_release"] = lambda tier: (_ for _ in ()).throw(AssertionError("should skip download"))
+    binary_fb2, info_fb2 = ns_fb2["build_server"]("Tesla T4")
+    assert binary_fb2.is_file()
+    assert info_fb2["build_source"] == "cache"
+    assert any("Restoring local cache (download failed)" in msg for _, msg in emitted_fb2)
+
+    # 4. Pinned GPU with mismatched-arch cache (sm89) ignores it and raises on download failure
+    ns_mismatch = _load_bootstrap({
+        "cached_archive": str(cached),
+        "cached_archive_sha256": archive_sha,
+        "cached_arch": "sm89",
+        "llama_cpp_ref": bm.PINNED_COMMIT,
+        "upload_build_to_drive": False,
+    }, tmp_path / "step_mismatch")
+    ns_mismatch["_download_pinned_release"] = lambda tier: (_ for _ in ()).throw(ns_mismatch["_PinnedDownloadError"]("offline"))
+    with pytest.raises(ns_mismatch["_PinnedDownloadError"], match="offline"):
+        ns_mismatch["build_server"]("Tesla T4")
+
+    # 5. Google Drive copy for non-pinned GPU (A100) when enabled
     ns3 = _load_bootstrap({
         "cached_archive": "",
         "cached_archive_sha256": "",
@@ -128,7 +177,7 @@ def test_bootstrap_acquisition_order(tmp_path, monkeypatch):
     assert drive_called["drive"] is True
     assert drive_called["source"] is False
 
-    # 4. Source build fallback for A100/G4 when no cache, no pinned release, no Drive copy
+    # 6. Source build fallback for A100/G4 when no cache, no pinned release, no Drive copy
     ns4 = _load_bootstrap({
         "cached_archive": "",
         "cached_archive_sha256": "",

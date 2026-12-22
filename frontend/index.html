@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>LocalColab — Your local OpenAI-compatible endpoint</title>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.1.1">
 </head>
 <body>
   <div class="app-shell">
@@ -26,7 +26,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="privacy-card"><span class="privacy-dot"></span><div><b data-i18n="localOnly">Local access only</b><small data-i18n="privateTunnel">Private SSH · No public tunnel</small></div></div>
-        <div class="sidebar-foot">v2.1.0 <span>·</span> MIT</div>
+        <div class="sidebar-foot">v2.1.1 <span>·</span> MIT</div>
       </div>
     </aside>
 
@@ -35,8 +35,8 @@
         <div class="breadcrumbs"><span>LocalColab</span><i>/</i><b id="page-title">Dashboard</b></div>
         <div class="top-actions">
           <span class="top-status"><i id="header-status-dot"></i><span id="header-status" data-i18n="disconnected">Disconnected</span></span>
-          <button class="icon-btn" id="lang-toggle" title="Switch language">ع</button>
-          <button class="icon-btn" id="theme-toggle" title="Switch theme">☼</button>
+          <button class="icon-btn topbar-btn" id="lang-toggle" type="button" title="Switch language">العربية</button>
+          <button class="icon-btn topbar-btn" id="theme-toggle" type="button" title="Switch theme">☼ Light</button>
         </div>
       </header>
 
@@ -45,15 +45,15 @@
           <div><p class="eyebrow" data-i18n="overview">OVERVIEW</p><h1 data-i18n="dashTitle">Your inference workspace.</h1><p class="subheading" data-i18n="dashSubtitle">A private OpenAI-compatible endpoint, powered by a Colab GPU.</p></div>
           <button class="button button-primary" id="go-model"><span>＋</span><span data-i18n="newSession">New session</span></button>
         </div>
-        <div class="notice notice-amber" id="idle-warning" hidden><span>◷</span><div><b data-i18n="idleTitle">Session is idle</b><p data-i18n="idleText">There have been no recent requests. LocalColab will never stop your Colab session automatically.</p></div></div>
+        <div class="notice notice-amber" id="idle-warning" hidden><span>◷</span><div class="idle-banner-body"><b id="idle-warning-title" data-i18n="idleTitle">Session is idle</b><p id="idle-warning-text" data-i18n="idleText">There have been no recent requests. LocalColab will never stop your Colab session automatically.</p></div><span class="status-pill status-countdown" id="idle-countdown-pill" hidden></span></div>
         <div class="stats-grid">
           <article class="stat-card"><div class="stat-label"><span data-i18n="sessionStatus">SESSION STATUS</span><span class="stat-icon">◉</span></div><div class="stat-value" id="stat-state">Idle</div><div class="stat-foot" id="stat-gpu">No GPU allocated</div></article>
           <article class="stat-card"><div class="stat-label"><span data-i18n="gpuMemory">GPU MEMORY</span><span class="stat-icon">▥</span></div><div class="stat-value" id="stat-vram">—</div><div class="progress-track"><div class="progress-fill" id="vram-bar"></div></div><div class="stat-foot" id="stat-gpu-name">Waiting for a session</div></article>
-          <article class="stat-card"><div class="stat-label"><span data-i18n="generationSpeed">GENERATION SPEED</span><span class="stat-icon">↯</span></div><div class="stat-value"><span id="stat-speed">0</span><small>tok/s</small></div><div class="stat-foot" data-i18n="avgSpeed">Recent average</div></article>
-          <article class="stat-card"><div class="stat-label"><span data-i18n="requests">REQUESTS</span><span class="stat-icon">⇄</span></div><div class="stat-value" id="stat-requests">0</div><div class="stat-foot"><span id="stat-tokens">0</span> <span data-i18n="tokensProcessed">tokens processed</span></div></article>
+          <article class="stat-card"><div class="stat-label"><span data-i18n="generationSpeed">GENERATION SPEED</span><span class="stat-icon">↯</span></div><div class="stat-value"><span id="stat-speed">0</span><small>tok/s</small></div><div class="stat-foot" id="stat-prompt-cache" data-i18n="avgSpeed">Recent average</div></article>
+          <article class="stat-card"><div class="stat-label"><span data-i18n="requests">REQUESTS</span><span class="stat-icon">⇄</span></div><div class="stat-value" id="stat-requests">0</div><div class="stat-foot"><span id="stat-tokens">0</span> <span data-i18n="tokensProcessed">tokens processed</span><span id="stat-cached-total"></span></div></article>
         </div>
         <div class="content-grid dashboard-grid">
-          <article class="panel session-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="activeSession">ACTIVE SESSION</p><h2 id="active-model">No model running</h2></div><span class="status-pill status-idle" id="session-pill">● Idle</span></div><div class="session-details"><div><span data-i18n="gpu">GPU</span><b id="detail-gpu">—</b></div><div><span data-i18n="modelFile">MODEL FILE</span><b id="detail-file">—</b></div><div><span data-i18n="started">STARTED</span><b id="detail-started">—</b></div></div><div class="session-actions"><button class="button button-secondary" id="quick-restart" disabled data-i18n="quickRestart">Quick restart</button><button class="button button-danger" id="stop-session" disabled data-i18n="stopSession">Stop session</button></div></article>
+          <article class="panel session-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="activeSession">ACTIVE SESSION</p><h2 id="active-model">No model running</h2></div><span class="status-pill status-idle" id="session-pill">● Idle</span></div><div class="session-details"><div><span data-i18n="gpu">GPU</span><b id="detail-gpu">—</b></div><div><span data-i18n="modelFile">MODEL FILE</span><b id="detail-file">—</b></div><div><span data-i18n="contextLabel">CONTEXT</span><b id="detail-context">—</b></div><div><span data-i18n="started">STARTED</span><b id="detail-started">—</b></div><div><span data-i18n="elapsedTime">ELAPSED</span><b id="detail-elapsed">—</b></div><div><span data-i18n="estComputeUnits">EST. COMPUTE UNITS</span><b id="detail-cost-estimate">—</b><small class="detail-note" id="detail-cost-note" data-i18n="costEstimateNote">Rough est. range · Colab does not report exact units</small></div></div><div class="session-actions"><button class="button button-secondary" id="quick-restart" disabled data-i18n="quickRestart">Quick restart</button><button class="button button-danger" id="stop-session" disabled data-i18n="stopSession">Stop session</button></div></article>
           <article class="panel logs-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="liveActivity">LIVE ACTIVITY</p><h2 data-i18n="runtimeLogs">Runtime logs</h2></div><div class="log-actions"><button class="text-button" id="copy-logs" data-i18n="copyLogs">Copy logs</button><button class="text-button" id="clear-logs" data-i18n="clear">Clear</button></div></div><div class="log-list" id="log-list"><div class="empty-state"><span>⌁</span><p data-i18n="noLogs">Events and runtime messages will appear here.</p></div></div></article>
         </div>
       </section>
@@ -70,6 +70,14 @@
         <div class="content-grid model-grid">
           <article class="panel form-panel">
             <div class="step-heading"><span class="step-number">01</span><div><h2 data-i18n="chooseModel">Choose a model</h2><p data-i18n="chooseModelHelp">Search Hugging Face or enter a repository ID.</p></div></div>
+            <div class="rec-section" id="rec-section">
+              <div class="rec-header">
+                <span class="field-label" data-i18n="recommendedModels">RECOMMENDED FOR YOUR GPU</span>
+                <span class="status-pill status-idle" id="rec-tier-pill">T4 · 15 GB</span>
+              </div>
+              <p class="field-hint rec-meta" id="rec-meta"></p>
+              <div class="rec-grid" id="rec-list"></div>
+            </div>
             <label class="field-label" for="model-search" data-i18n="searchHf">SEARCH HUGGING FACE</label>
             <div class="search-row"><input id="model-search" type="text" placeholder="e.g. Qwen GGUF" autocomplete="off"><button class="button button-secondary" id="search-models" data-i18n="search">Search</button></div>
             <div class="search-results" id="search-results"></div>
@@ -85,6 +93,22 @@
             <div class="field-hint" data-i18n="publicOnly">Only public repositories are supported in v1. Choose one GGUF file.</div>
             <div class="divider"></div>
             <div class="step-heading"><span class="step-number">02</span><div><h2 data-i18n="startRuntime">Start the runtime</h2><p data-i18n="runtimeHelp">LocalColab automatically selects a GPU, quantization-aware setup and context.</p></div></div>
+            <div class="preset-section" id="preset-section">
+              <div class="preset-header">
+                <span class="field-label" data-i18n="usagePreset">USAGE PRESET</span>
+                <span class="status-pill status-custom" id="preset-custom-badge" hidden data-i18n="presetCustomized">Customized</span>
+              </div>
+              <div class="preset-grid">
+                <button type="button" class="preset-card active" data-preset="agent" aria-pressed="true">
+                  <span class="preset-card-head"><b data-i18n="presetAgent">Agent / coding</b><span class="preset-state-pill" data-i18n="presetSelected">Selected</span></span>
+                  <small data-i18n="presetAgentDesc">Dynamic context · 1 slot preferred · prompt cache on</small>
+                </button>
+                <button type="button" class="preset-card" data-preset="chat" aria-pressed="false">
+                  <span class="preset-card-head"><b data-i18n="presetChat">Chat</b><span class="preset-state-pill" data-i18n="presetSelected">Selected</span></span>
+                  <small data-i18n="presetChatDesc">4 parallel slots · balanced context · prompt cache on</small>
+                </button>
+              </div>
+            </div>
             <div class="config-options">
               <div class="option-row">
                 <div class="option-meta"><span class="summary-icon">◈</span><div><b data-i18n="gpuOption">GPU</b><small data-i18n="gpuOptionHelp">Auto tries T4 then L4; pick T4 or L4 to lock one tier</small></div></div>
@@ -98,6 +122,10 @@
                 <div class="option-meta"><span class="summary-icon">▤</span><div><b data-i18n="parallelOption">Parallel requests</b><small data-i18n="parallelOptionHelp">Concurrent requests (not context); AUTO scales to fit</small></div></div>
                 <select id="parallel-requests" aria-label="Parallel requests"><option value="AUTO">AUTO</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
               </div>
+              <label class="option-row option-toggle-row" for="prompt-caching">
+                <div class="option-meta"><span class="summary-icon">⚡</span><div><b data-i18n="promptCachingOption">Prompt caching</b><small data-i18n="promptCachingHelp">Reuse KV cache for shared prefixes; speeds up multi-turn and agent loops</small></div></div>
+                <span class="toggle-control"><span class="toggle-state is-on" id="prompt-caching-state" data-i18n="stateOn">On</span><input id="prompt-caching" type="checkbox" checked><i class="toggle" aria-hidden="true"></i></span>
+              </label>
               <div class="per-slot-hint" id="per-slot-context"></div>
             </div>
             <button class="button button-primary button-wide" id="start-session"><span>↗</span><span data-i18n="startSession">Start session</span></button>
@@ -139,13 +167,14 @@ client = OpenAI(
       <section class="page" id="page-settings">
         <div class="page-heading"><div><p class="eyebrow" data-i18n="preferences">PREFERENCES</p><h1 data-i18n="settingsTitle">Settings & authentication.</h1><p class="subheading" data-i18n="settingsSubtitle">Manage Colab access, local cache and interface preferences.</p></div></div>
         <div class="settings-stack">
-          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">▤</div><div><h2 data-i18n="buildCache">llama.cpp build cache</h2><p data-i18n="cacheHelp">The first build runs on Colab, then its build archive is saved in your local Docker volume and reused next time.</p></div><span class="status-pill" id="cache-pill">Not cached</span></div><div class="cache-details"><span data-i18n="cacheLocation">LOCAL CACHE</span><b>/cache/llama-build.tar.gz</b></div><div class="builds-section"><div class="builds-header"><b data-i18n="llamaBuildsTitle">llama.cpp build</b><small data-i18n="llamaBuildsHelp">Pre-download verified pinned builds for Colab T4 and L4 GPUs.</small></div><div class="builds-list" id="builds-list"><div class="build-row" data-build-card="T4"><div class="build-meta"><div class="build-title"><b>GPU T4 build</b><code>sm75</code></div><small class="build-size">—</small><div class="progress-track build-progress" hidden><div class="progress-fill" style="width:0%"></div></div><p class="auth-error-msg build-error" hidden></p></div><div class="build-actions"><span class="status-pill status-idle build-pill">Not downloaded</span><button class="button button-secondary" type="button" data-build-tier="T4" data-i18n="downloadBuild">Download</button></div></div><div class="build-row" data-build-card="L4"><div class="build-meta"><div class="build-title"><b>GPU L4 build</b><code>sm89</code></div><small class="build-size">—</small><div class="progress-track build-progress" hidden><div class="progress-fill" style="width:0%"></div></div><p class="auth-error-msg build-error" hidden></p></div><div class="build-actions"><span class="status-pill status-idle build-pill">Not downloaded</span><button class="button button-secondary" type="button" data-build-tier="L4" data-i18n="downloadBuild">Download</button></div></div></div></div><label class="toggle-row"><span><b data-i18n="driveUpload">Optional Google Drive copy</b><small data-i18n="driveHelp">After building, optionally copy the build archive to your Google Drive. This step can be skipped.</small></span><input id="drive-upload" type="checkbox"><i class="toggle"></i></label></article>
+          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">▤</div><div><h2 data-i18n="buildCache">llama.cpp build cache</h2><p data-i18n="cacheHelp">Pinned builds download directly inside Colab by default. Your local Docker cache is used only as a fallback if the in-Colab download fails.</p></div><span class="status-pill" id="cache-pill">Not cached</span></div><div class="cache-details"><span data-i18n="cacheLocation">LOCAL CACHE</span><b>/cache/llama-build.tar.gz</b></div><div class="builds-section"><div class="builds-header"><b data-i18n="llamaBuildsTitle">llama.cpp build</b><small data-i18n="llamaBuildsHelp">Optional: pre-download verified pinned builds for Colab T4 and L4 GPUs as an offline fallback.</small></div><div class="builds-list" id="builds-list"><div class="build-row" data-build-card="T4"><div class="build-meta"><div class="build-title"><b>GPU T4 build</b><code>sm75</code></div><small class="build-size">—</small><div class="progress-track build-progress" hidden><div class="progress-fill"></div></div><p class="auth-error-msg build-error" hidden></p></div><div class="build-actions"><span class="status-pill status-idle build-pill">Not downloaded</span><button class="button button-secondary" type="button" data-build-tier="T4" data-i18n="downloadBuild">Download</button></div></div><div class="build-row" data-build-card="L4"><div class="build-meta"><div class="build-title"><b>GPU L4 build</b><code>sm89</code></div><small class="build-size">—</small><div class="progress-track build-progress" hidden><div class="progress-fill"></div></div><p class="auth-error-msg build-error" hidden></p></div><div class="build-actions"><span class="status-pill status-idle build-pill">Not downloaded</span><button class="button button-secondary" type="button" data-build-tier="L4" data-i18n="downloadBuild">Download</button></div></div></div></div><label class="toggle-row"><span><b data-i18n="driveUpload">Optional Google Drive copy</b><small data-i18n="driveHelp">After building, optionally copy the build archive to your Google Drive. This step can be skipped.</small></span><span class="toggle-control"><span class="toggle-state" id="drive-upload-state" data-i18n="stateOff">Off</span><input id="drive-upload" type="checkbox"><i class="toggle" aria-hidden="true"></i></span></label></article>
+          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">◷</div><div><h2 data-i18n="idleAutoStopTitle">Idle auto-stop</h2><p data-i18n="idleAutoStopHelp">Off by default (warn only). When enabled, automatically stops the Colab session after N minutes idle with a visible countdown first.</p></div></div><label class="toggle-row"><span><b data-i18n="idleAutoStopToggle">Auto-stop when idle</b><small data-i18n="idleAutoStopToggleHelp">Uses the existing clean stop path and cancels on any new request</small></span><span class="toggle-control"><span class="toggle-state" id="idle-auto-stop-state" data-i18n="stateOff">Off</span><input id="idle-auto-stop-enabled" type="checkbox"><i class="toggle" aria-hidden="true"></i></span></label><div class="preference-row"><label for="idle-auto-stop-minutes" data-i18n="idleAutoStopMinutes">Idle timeout</label><select id="idle-auto-stop-minutes"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">60 min</option></select></div></article>
           <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">◐</div><div><h2 data-i18n="appearance">Appearance</h2><p data-i18n="appearanceHelp">Choose your preferred language and color theme.</p></div></div><div class="preference-row"><label for="language-select" data-i18n="language">Language</label><select id="language-select"><option value="en">English</option><option value="ar">العربية</option></select></div><div class="preference-row"><label for="theme-select" data-i18n="theme">Theme</label><select id="theme-select"><option value="dark">Dark</option><option value="light">Light</option></select></div></article>
           <article class="panel about-panel"><div><h2>LocalColab</h2><p data-i18n="aboutText">Independent project. Not affiliated with or endorsed by Google. Personal, interactive use only; not for selling or sharing access.</p></div><span class="license-tag">MIT LICENSE</span></article>
         </div>
       </section>
 
-      <footer class="footer"><span>LocalColab <span>·</span> v2.1.0</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
+      <footer class="footer"><span>LocalColab <span>·</span> v2.1.1</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
     </main>
   </div>
   <div class="unlock-overlay" id="admin-unlock" hidden role="dialog" aria-modal="true" aria-labelledby="unlock-title">
@@ -160,6 +189,6 @@ client = OpenAI(
     </form>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="/assets/app.js" defer></script>
+  <script src="/assets/app.js?v=2.1.1" defer></script>
 </body>
 </html>

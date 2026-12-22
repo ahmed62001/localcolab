@@ -7,7 +7,7 @@ import time
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -21,12 +21,15 @@ from app.config import ensure_directories, settings
 from app.core.events import EventBus
 from app.core.history import HistoryStore
 from app.core.local_access import LocalAccessGuard
+from app.core.metrics import compute_session_metrics_summary
 from app.core.notifications import NotificationStore
+from app.core.presets import apply_preset_settings
 from app.core.security import ValidationError, validate_gguf_file, validate_repo_id
 from app.core.state import StateStore
 from app.services.build_manager import BuildManager
 from app.services.huggingface import HuggingFaceError, HuggingFaceService, select_default_gguf
-from app.services.session_manager import SessionError, SessionManager
+from app.services.recommendations import get_recommendations_for_tier
+from app.services.session_manager import SessionError, SessionManager, _UNFINISHED_HISTORY_STATUSES
 from app.tunnel.ssh import SSHTunnel
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -47,6 +50,8 @@ class StartRequest(BaseModel):
     gpu_selection: str | None = Field(default=None, pattern="^(AUTO|T4|L4)$")
     context_size: str | None = Field(default=None, pattern="^(AUTO|16k|32k|64k|128k|256k|500k)$")
     parallel_requests: str | None = Field(default=None, pattern="^(AUTO|1|2|4)$")
+    usage_preset: str | None = Field(default=None, pattern="^(agent|chat|custom)$")
+    prompt_caching: bool | None = None
 
 
 class CodeRequest(BaseModel):
@@ -55,6 +60,7 @@ class CodeRequest(BaseModel):
 
 class SignoutRequest(BaseModel):
     stop_active_session: bool = False
+    force_signout: bool = False
 
 
 class UnlockRequest(BaseModel):
@@ -68,6 +74,10 @@ class SettingsRequest(BaseModel):
     gpu_selection: str | None = Field(default=None, pattern="^(AUTO|T4|L4)$")
     context_size: str | None = Field(default=None, pattern="^(AUTO|16k|32k|64k|128k|256k|500k)$")
     parallel_requests: str | None = Field(default=None, pattern="^(AUTO|1|2|4)$")
+    usage_preset: str | None = Field(default=None, pattern="^(agent|chat|custom)$")
+    prompt_caching: bool | None = None
+    idle_auto_stop_enabled: bool | None = None
+    idle_auto_stop_minutes: Literal[15, 30, 60] | None = None
 
 
 class NotificationRequest(BaseModel):
@@ -104,6 +114,15 @@ def _event_to_notification(event: dict[str, Any]) -> tuple[str, str] | None:
             return "error", message or "llama.cpp build failed."
     elif etype == "idle_warning":
         return "warning", message or "The model has been idle for a while."
+    elif etype == "idle_auto_stop":
+        if status == "countdown":
+            return "warning", message or "Session idle: auto-stop countdown started."
+        if status == "stopping":
+            return "warning", message or "Idle timeout reached; stopping Colab session."
+        if status == "stopped":
+            return "info", message or "Session auto-stopped after inactivity."
+        if status == "stop_failed":
+            return "error", message or "Idle auto-stop failed to release the Colab runtime."
     return None
 
 
@@ -217,7 +236,7 @@ async def lifespan(app: FastAPI):
     builds = BuildManager()
     manager = SessionManager(cli, auth, tunnel, store, events, history=history, builds=builds)
     persisted_status = store.get("session", "status")
-    if persisted_status in {"running", "provisioning", "bootstrapping", "building", "downloading_model", "connecting_tunnel"}:
+    if persisted_status in {"running", "provisioning", "bootstrapping", "building", "downloading_model", "connecting_tunnel", "reconnecting"}:
         store.replace_session({
             "status": "stale",
             "message": "LocalColab restarted. Reconnect with Quick restart or stop the saved Colab runtime.",
@@ -242,7 +261,7 @@ async def lifespan(app: FastAPI):
         await auth.cancel()
 
 
-app = FastAPI(title="LocalColab", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="LocalColab", version="2.1.1", lifespan=lifespan)
 allowed_hosts = _parse_allowed_hosts()
 app.add_middleware(LocalAccessGuard, allowed_hosts=allowed_hosts)
 app.include_router(openai_router)
@@ -316,13 +335,18 @@ async def get_state(request: Request):
     return {
         "auth": await request.app.state.auth.status(),
         "session": session,
+        "session_metrics": compute_session_metrics_summary(session),
         "settings": state["settings"],
         "connection": {
             "base_url": f"{scheme}://{validated_host}/v1",
             "model_id": (session["repo_id"].split("/")[-1] if session.get("repo_id") else None),
             "api_key": None,
             "api_key_configured": bool(state.get("api_key")),
-            "tunnel_status": "connected" if request.app.state.tunnel.process and request.app.state.tunnel.process.returncode is None else "disconnected",
+            "tunnel_status": (
+                "reconnecting"
+                if session.get("status") == "reconnecting"
+                else ("connected" if request.app.state.tunnel.process and request.app.state.tunnel.process.returncode is None else "disconnected")
+            ),
         },
         "cache": {"build_cached": legacy_cached or any_verified_build,
                   "build_cache_bytes": cached_bytes},
@@ -364,17 +388,51 @@ async def auth_cancel(request: Request):
 async def auth_signout(request: Request, payload: SignoutRequest | None = None):
     body = payload or SignoutRequest()
     session = request.app.state.store.get("session", default={}) or {}
-    active_states = {
+    live_states = {
         "running",
         "provisioning",
         "bootstrapping",
         "building",
         "downloading_model",
         "connecting_tunnel",
-        "stale",
+        "reconnecting",
     }
-    is_active = session.get("status") in active_states or bool(session.get("session_name"))
-    if is_active and not body.stop_active_session:
+    has_live = session.get("status") in live_states
+    has_stale_or_named = (not has_live) and (
+        session.get("status") == "stale" or bool(session.get("session_name"))
+    )
+    history = getattr(request.app.state, "history", None)
+
+    def _unfinished_history_names() -> list[str]:
+        if history is None:
+            return []
+        names: list[str] = []
+        seen: set[str] = set()
+        for entry in history.list_entries():
+            sname = entry.get("session_name")
+            if sname and entry.get("final_status") in _UNFINISHED_HISTORY_STATUSES and sname not in seen:
+                seen.add(sname)
+                names.append(str(sname))
+        return names
+
+    if body.force_signout:
+        remaining_names = _unfinished_history_names()
+        if session.get("session_name") and session.get("session_name") not in remaining_names:
+            remaining_names.insert(0, str(session["session_name"]))
+        if remaining_names or has_live or has_stale_or_named:
+            label = ", ".join(remaining_names) if remaining_names else "active session"
+            await request.app.state.events.publish({
+                "type": "log",
+                "level": "warning",
+                "message": f"User confirmed sign-out while Colab session record(s) still existed ({label}). Runtime may still be running in Colab.",
+            })
+        try:
+            await request.app.state.auth.signout()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        return {"signed_out": True, "forced": True}
+
+    if has_live and not body.stop_active_session:
         raise HTTPException(
             status_code=409,
             detail={
@@ -382,8 +440,11 @@ async def auth_signout(request: Request, payload: SignoutRequest | None = None):
                 "message": "A Colab session is currently running. Stop it before signing out so no runtime is orphaned.",
             },
         )
-    if is_active and body.stop_active_session:
-        result = await request.app.state.manager.stop()
+    if (has_live and body.stop_active_session) or has_stale_or_named:
+        try:
+            result = await request.app.state.manager.stop()
+        except SessionError as exc:
+            result = {"stopped": False, "error": str(exc)}
         if not result.get("stopped"):
             raise HTTPException(
                 status_code=409,
@@ -392,11 +453,36 @@ async def auth_signout(request: Request, payload: SignoutRequest | None = None):
                     "message": "Could not stop the active Colab session. Sign-out was aborted so the runtime is not orphaned.",
                 },
             )
+    unfinished_names = _unfinished_history_names()
+    if unfinished_names and hasattr(request.app.state.manager, "stop_unfinished_history_sessions"):
+        ok, failed_names = await request.app.state.manager.stop_unfinished_history_sessions()
+        if not ok:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "stop_failed",
+                    "message": f"Could not confirm stop for Colab session(s) {', '.join(failed_names)}. Sign-out was aborted so the runtime is not orphaned.",
+                },
+            )
     try:
         await request.app.state.auth.signout()
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return {"signed_out": True}
+
+
+@app.get("/api/recommendations", dependencies=[Depends(require_admin)])
+async def get_recommendations(request: Request, gpu: str | None = None):
+    if gpu is not None and gpu.strip().upper() not in {"AUTO", "T4", "L4"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported GPU tier: {gpu!r}. Expected 'AUTO', 'T4', or 'L4'.")
+    session = request.app.state.store.get("session", default={}) or {}
+    allocated_gpu = (
+        session.get("gpu")
+        if session.get("status") in {"running", "reconnecting", "provisioning", "bootstrapping", "building", "downloading_model", "connecting_tunnel"}
+        else None
+    )
+    selected_gpu = gpu.strip().upper() if gpu is not None else str(request.app.state.store.get("settings", "gpu_selection", default="AUTO") or "AUTO")
+    return get_recommendations_for_tier(selected_gpu, allocated_gpu=allocated_gpu)
 
 
 @app.get("/api/hf/search", dependencies=[Depends(require_admin)])
@@ -432,11 +518,15 @@ async def session_start(payload: StartRequest, request: Request):
                 ("gpu_selection", payload.gpu_selection),
                 ("context_size", payload.context_size),
                 ("parallel_requests", payload.parallel_requests),
+                ("usage_preset", payload.usage_preset),
+                ("prompt_caching", payload.prompt_caching),
             )
             if v is not None
         }
         if overrides:
-            request.app.state.store.update("settings", overrides)
+            current = request.app.state.store.get("settings", default={}) or {}
+            normalized = apply_preset_settings(current, overrides)
+            request.app.state.store.update("settings", normalized)
         return await request.app.state.manager.start(repo, filename)
     except (ValidationError, SessionError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -466,7 +556,25 @@ async def rotate_key(request: Request):
 @app.patch("/api/settings", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
 async def update_settings(payload: SettingsRequest, request: Request):
     values = payload.model_dump(exclude_none=True)
-    request.app.state.store.update("settings", values)
+    current = request.app.state.store.get("settings", default={}) or {}
+    normalized = apply_preset_settings(current, values)
+    request.app.state.store.update("settings", normalized)
+    if normalized.get("idle_auto_stop_enabled") is False:
+        if request.app.state.store.get("session", "idle_auto_stop_deadline"):
+            request.app.state.store.replace_session({
+                "idle_auto_stop_deadline": None,
+                "idle_auto_stop_countdown_seconds": None,
+            })
+            await request.app.state.events.publish({
+                "type": "log",
+                "level": "info",
+                "message": "Idle auto-stop disabled; pending countdown cancelled.",
+            })
+            await request.app.state.events.publish({
+                "type": "idle_auto_stop",
+                "status": "cancelled",
+                "message": "Idle auto-stop disabled; pending countdown cancelled.",
+            })
     await request.app.state.events.publish({"type": "settings", "message": "Settings saved."})
     return {"settings": request.app.state.store.get("settings")}
 
@@ -515,10 +623,18 @@ async def rerun_history(entry_id: str, request: Request):
     try:
         repo = validate_repo_id(entry.get("repo_id", ""))
         filename = validate_gguf_file(entry.get("filename", ""))
+        entry_ctx = entry.get("context_size", "AUTO")
+        entry_par = entry.get("parallel_requests", "AUTO")
+        entry_cache = bool(entry.get("prompt_caching", True))
+        entry_preset = entry.get("usage_preset")
+        if entry_preset not in ("agent", "chat", "custom"):
+            entry_preset = "agent" if (entry_ctx == "AUTO" and entry_par == "AUTO" and entry_cache) else "custom"
         request.app.state.store.update("settings", {
             "gpu_selection": entry.get("gpu_selection", "AUTO"),
-            "context_size": entry.get("context_size", "AUTO"),
-            "parallel_requests": entry.get("parallel_requests", "AUTO"),
+            "context_size": entry_ctx,
+            "parallel_requests": entry_par,
+            "usage_preset": entry_preset,
+            "prompt_caching": entry_cache,
             "upload_build_to_drive": bool(entry.get("upload_build_to_drive", False)),
         })
         return await request.app.state.manager.start(repo, filename)

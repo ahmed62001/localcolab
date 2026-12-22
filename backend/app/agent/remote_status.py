@@ -15,7 +15,7 @@ try:
 except Exception:
     pass
 try:
-    with urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=3) as response:
+    with urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=6) as response:
         result["server_ready"] = response.status < 400
 except Exception:
     pass

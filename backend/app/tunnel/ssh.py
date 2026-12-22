@@ -15,6 +15,32 @@ class TunnelError(RuntimeError):
     pass
 
 
+SSH_SERVER_ALIVE_INTERVAL = 15
+SSH_SERVER_ALIVE_COUNT_MAX = 6
+SSH_TCP_KEEPALIVE = "no"
+PROBE_TIMEOUT_SECONDS = 6.0
+
+_STDERR_ERROR_KEYWORDS = (
+    "error",
+    "failed",
+    "refused",
+    "closed",
+    "timeout",
+    "timed out",
+    "reset",
+    "broken",
+    "disconnected",
+    "unreachable",
+    "temporary failure",
+    "name resolution",
+    "429",
+    "401",
+    "403",
+    "502",
+    "killed",
+)
+
+
 class SSHTunnel:
     """Private SSH local-forward tunnel using the official CLI ProxyCommand bridge."""
 
@@ -24,6 +50,7 @@ class SSHTunnel:
         self.session_name: str | None = None
         self._stderr_task: asyncio.Task | None = None
         self._known_hosts_path: Path | None = None
+        self.last_error: str | None = None
 
     async def _ensure_key(self) -> Path:
         key = settings.ssh_dir / "id_ed25519"
@@ -46,30 +73,35 @@ class SSHTunnel:
         key.chmod(0o600)
         return key
 
-    async def probe(self) -> bool:
+    async def probe(self, timeout: float = PROBE_TIMEOUT_SECONDS) -> bool:
         """Check the proxied llama-server /health endpoint, not just the local SSH socket."""
+        writer: asyncio.StreamWriter | None = None
         try:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(settings.local_api_host, settings.local_api_port), timeout=2.0
+                asyncio.open_connection(settings.local_api_host, settings.local_api_port),
+                timeout=timeout,
             )
             writer.write(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-            await asyncio.wait_for(writer.drain(), timeout=2.0)
-            status_line = await asyncio.wait_for(reader.readline(), timeout=2.0)
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except OSError:
-                pass
+            await asyncio.wait_for(writer.drain(), timeout=timeout)
+            status_line = await asyncio.wait_for(reader.readline(), timeout=timeout)
             return status_line.startswith((b"HTTP/1.1 2", b"HTTP/1.0 2"))
         except (OSError, asyncio.TimeoutError):
             return False
+        finally:
+            if writer is not None:
+                writer.close()
+                try:
+                    await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+                except (OSError, asyncio.TimeoutError):
+                    pass
 
     @property
     def is_running(self) -> bool:
         return bool(self.process and self.process.returncode is None)
 
-    async def start(self, session_name: str) -> None:
+    async def start(self, session_name: str, *, force: bool = False) -> None:
         await self.stop()
+        self.last_error = None
         if not shutil.which("ssh"):
             raise TunnelError("OpenSSH client is not installed.")
         key = await self._ensure_key()
@@ -84,14 +116,17 @@ class SSHTunnel:
             self.cli.binary, "--config", str(self.cli.config_path), "ssh",
             "--proxy-mode", "-s", session_name, "-i", str(key),
         ]
+        if force:
+            proxy_argv.append("--force")
         proxy_command = shlex.join(proxy_argv)
         argv = [
             "ssh", "-N", "-T",
             "-L", f"{settings.local_api_host}:{settings.local_api_port}:{settings.remote_api_host}:{settings.remote_api_port}",
             "-o", f"ProxyCommand={proxy_command}",
             "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=20",
-            "-o", "ServerAliveCountMax=3",
+            "-o", f"ServerAliveInterval={SSH_SERVER_ALIVE_INTERVAL}",
+            "-o", f"ServerAliveCountMax={SSH_SERVER_ALIVE_COUNT_MAX}",
+            "-o", f"TCPKeepAlive={SSH_TCP_KEEPALIVE}",
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", f"UserKnownHostsFile={known_hosts}",
             "-o", "ControlMaster=no",
@@ -100,9 +135,12 @@ class SSHTunnel:
             "-i", str(key),
             "-p", "22", "root@localhost",
         ]
+        env_fn = getattr(self.cli, "_env", None)
+        proc_env = env_fn() if callable(env_fn) else None
         self.process = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+            env=proc_env,
         )
         self.session_name = session_name
         self._stderr_task = asyncio.create_task(self._read_stderr(self.process))
@@ -111,7 +149,11 @@ class SSHTunnel:
         deadline = asyncio.get_running_loop().time() + 45
         while asyncio.get_running_loop().time() < deadline:
             if self.process.returncode is not None:
-                raise TunnelError("The SSH forwarding process exited before the API became reachable.")
+                await asyncio.sleep(0.05)
+                msg = "The SSH forwarding process exited before the API became reachable."
+                if self.last_error:
+                    msg += f" ({self.last_error})"
+                raise TunnelError(msg)
             if await self.probe():
                 await self.events.publish({"type": "tunnel", "status": "connected",
                                            "message": "Private SSH forwarding reaches the Colab model server."})
@@ -128,7 +170,8 @@ class SSHTunnel:
             if not line:
                 break
             msg = redact(line.decode("utf-8", errors="replace").strip())
-            if msg and any(word in msg.lower() for word in ("error", "failed", "refused", "closed")):
+            if msg and any(word in msg.lower() for word in _STDERR_ERROR_KEYWORDS):
+                self.last_error = msg[:300]
                 await self.events.publish({"type": "log", "level": "warning", "message": "SSH: " + msg[:300]})
 
     async def stop(self) -> None:

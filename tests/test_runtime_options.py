@@ -99,23 +99,27 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
 
     auto_fn = _load({"context_size": "AUTO", "parallel_requests": "AUTO"})
     auto_parallel, auto_ctx, _ = auto_fn(model_file, 24.0, 22.0)
-    assert auto_parallel == 2
-    assert auto_ctx == 65536
-    assert auto_ctx // auto_parallel >= 32768
+    # Non-GGUF tiny fixture falls back to conservative 32 KB/token estimate -> large context on 24 GB
+    assert auto_ctx == 262144
+    assert auto_parallel == 4
+    assert auto_ctx // auto_parallel >= 65536
 
-    # T4 (15 GB) with ~5.5 GB Q4_K_M model: must prefer parallel 1 with full 32768 ctx
+    # T4 (15 GB) with ~5.5 GB non-GGUF file: conservative q8_0 68 KB/token fallback
+    # budget = 15.0 - 5.5 - 0.75 - 0.75 = 8.0 GiB -> ~123361 raw -> 98304 tokens x 1 slot
     t4_model = tmp_path / "model-9b.gguf"
     with t4_model.open("wb") as fh:
         fh.seek(int(5.5 * GiB) - 1)
         fh.write(b"\0")
     t4_parallel, t4_ctx, _ = auto_fn(t4_model, 15.0, 14.5)
     assert t4_parallel == 1
-    assert t4_ctx == 32768
+    assert t4_ctx == 98304
     assert t4_ctx // t4_parallel >= 32768
 
-    # L4 (24 GB) with ~5.5 GB model: per-slot must remain >= 32768
+    # L4 (24 GB) with ~5.5 GB model: scales up vs T4 and keeps >= 65536 per slot
     l4_parallel, l4_ctx, _ = auto_fn(t4_model, 24.0, 22.0)
-    assert l4_ctx // l4_parallel >= 32768
+    assert l4_ctx == 262144
+    assert l4_parallel == 4
+    assert l4_ctx // l4_parallel >= 65536
 
     # Manual 32k + AUTO parallel: must use parallel 1 so per-slot stays 32768
     manual_32k_auto_p = _load({"context_size": "32k", "parallel_requests": "AUTO"})
@@ -136,7 +140,7 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
     manual_p4 = _load({"context_size": "AUTO", "parallel_requests": "4"})
     p, c, _ = manual_p4(model_file, 15.0, 1.0)
     assert p == 4
-    assert c == 32768
+    assert c == 262144
 
 
 def test_patch_settings_validates_runtime_options(tmp_path):

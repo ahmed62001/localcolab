@@ -24,21 +24,35 @@ class AgentScriptBuilder:
         cached_arch: str = "",
         context_size: str = "AUTO",
         parallel_requests: str = "AUTO",
+        pinned_release: dict[str, Any] | None = None,
+        use_cached_fallback: bool = False,
+        prompt_caching: bool = True,
     ) -> Path:
         template = Path(__file__).with_name("bootstrap_template.py").read_text("utf-8")
         llama_cpp_ref = os.getenv("LOCALCOLAB_LLAMA_CPP_REF", "").strip() or DEFAULT_LLAMA_CPP_REF
         if llama_cpp_ref and (not _GIT_REF_RE.fullmatch(llama_cpp_ref) or ".." in llama_cpp_ref):
             raise ValueError("Invalid LOCALCOLAB_LLAMA_CPP_REF value.")
+        pinned_payload = None
+        if pinned_release is not None:
+            pinned_payload = {
+                "arch": str(pinned_release.get("arch") or "").strip().lower(),
+                "url": str(pinned_release.get("url") or "").strip(),
+                "size": int(pinned_release.get("size") or 0),
+                "sha256": str(pinned_release.get("sha256") or "").strip().lower(),
+            }
         config = {
             "repo_id": repo_id,
             "filename": filename,
             "cached_archive": "/content/llama-build-cache.tar.gz" if cached_archive_sha256 else "",
             "cached_archive_sha256": cached_archive_sha256,
             "cached_arch": cached_arch,
+            "pinned_release": pinned_payload,
+            "use_cached_fallback": bool(use_cached_fallback),
             "llama_cpp_ref": llama_cpp_ref,
             "upload_build_to_drive": bool(upload_build_to_drive),
             "context_size": str(context_size or "AUTO"),
             "parallel_requests": str(parallel_requests or "AUTO"),
+            "prompt_caching": bool(prompt_caching),
         }
         # JSON is encoded as one Python string literal; model identifiers never enter a shell.
         encoded = repr(json.dumps(config, ensure_ascii=True))

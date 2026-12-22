@@ -3,11 +3,15 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: localcolab:2.1.0
+    image: localcolab:2.1.1
     container_name: localcolab
     restart: unless-stopped
     ports:
       - "${LOCALCOLAB_BIND_IP:-127.0.0.1}:${LOCALCOLAB_PORT:-8765}:8765"
+    dns_opt:
+      - single-request-reopen
+      - timeout:2
+      - attempts:3
     environment:
       LOCALCOLAB_DATA_DIR: /data
       LOCALCOLAB_CACHE_DIR: /cache

@@ -111,15 +111,29 @@ class AuthManager:
                 await self.events.publish({"type": "auth", "status": "authenticated",
                                            "message": "Google Colab CLI authentication completed."})
             else:
-                err_msg = last_line or "Sign-in did not complete. Review the log and try again."
-                self.store.update("auth", {"authenticated": False, "status": "error", "error": err_msg})
-                await self.events.publish({"type": "auth", "status": "error",
-                                           "error": err_msg,
-                                           "message": err_msg})
+                low_line = last_line.lower()
+                is_abort = code < 0 or any(
+                    marker in low_line
+                    for marker in ("eof when reading a line", "eoferror", "aborted", "cancelled")
+                )
+                if is_abort:
+                    self.store.update("auth", {"authenticated": False, "status": "signed_out", "error": None})
+                    await self.events.publish({
+                        "type": "auth",
+                        "status": "signed_out",
+                        "message": "Sign-in was cancelled. Sign in to Google Colab from Settings when ready.",
+                    })
+                else:
+                    err_msg = last_line or "Sign-in did not complete. Review the log and try again."
+                    self.store.update("auth", {"authenticated": False, "status": "error", "error": err_msg})
+                    await self.events.publish({"type": "auth", "status": "error",
+                                               "error": err_msg,
+                                               "message": err_msg})
         except asyncio.CancelledError:
             raise
         finally:
             self.awaiting_code = False
+            self.auth_url = None
 
     async def submit_code(self, code: str) -> None:
         cleaned = (code or "").strip()
@@ -136,35 +150,44 @@ class AuthManager:
         await self.events.publish({"type": "auth", "status": "verifying",
                                    "message": "Verifying the authorization code through the official CLI."})
 
+    async def _stop_auth_process(self) -> None:
+        task = self.reader_task
+        self.reader_task = None
+        if task and not task.done():
+            task.cancel()
+        if self.process and self.process.returncode is None:
+            self.process.terminate()
+            try:
+                await asyncio.wait_for(self.process.wait(), timeout=3)
+            except asyncio.TimeoutError:
+                self.process.kill()
+                await self.process.wait()
+        if task and not task.done():
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        elif task and task.cancelled():
+            pass
+
     async def cancel(self) -> None:
         async with self._lock:
             was_authenticated = self.store.get("auth", "authenticated", default=False)
-            if self.process and self.process.returncode is None:
-                self.process.terminate()
-                try:
-                    await asyncio.wait_for(self.process.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    self.process.kill()
-                    await self.process.wait()
+            await self._stop_auth_process()
             # Only mark signed out if we were already tracking an active session;
             # if the user was already fully authenticated outside this flow, keep them authenticated.
             if was_authenticated:
                 # Preserve authenticated status; just clean up the process.
                 pass
             else:
-                self.store.update("auth", {"authenticated": False, "status": "signed_out"})
+                self.store.update("auth", {"authenticated": False, "status": "signed_out", "error": None})
+            self.auth_url = None
             self.awaiting_code = False
         await self.events.publish({"type": "auth", "status": "signed_out" if not was_authenticated else "authenticated", "message": "Sign-in cancelled."})
 
     async def signout(self) -> None:
         async with self._lock:
-            if self.process and self.process.returncode is None:
-                self.process.terminate()
-                try:
-                    await asyncio.wait_for(self.process.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    self.process.kill()
-                    await self.process.wait()
+            await self._stop_auth_process()
             keyring_dir = Path(os.environ.get("HOME", "/home/localcolab")) / ".config" / "localcolab"
             keyring_path = keyring_dir / "keyring.json"
             if keyring_path.exists():

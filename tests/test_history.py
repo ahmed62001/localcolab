@@ -111,6 +111,7 @@ def test_history_rerun_restores_exact_settings_and_starts(tmp_path):
 
 def test_terminate_and_delete_success(tmp_path):
     store = StateStore(tmp_path / "state.json")
+    store.update("auth", {"authenticated": True})
     history = HistoryStore(tmp_path / "history.json")
     cli = _FakeCLI(stop_code=0)
     manager = SessionManager(cli, None, _FakeTunnel(), store, EventBus(), history=history)
@@ -142,6 +143,7 @@ def test_terminate_and_delete_success(tmp_path):
 
 def test_terminate_and_delete_failure_keeps_record(tmp_path):
     store = StateStore(tmp_path / "state.json")
+    store.update("auth", {"authenticated": True})
     history = HistoryStore(tmp_path / "history.json")
     cli = _FakeCLI(stop_code=1)
     manager = SessionManager(cli, None, _FakeTunnel(), store, EventBus(), history=history)

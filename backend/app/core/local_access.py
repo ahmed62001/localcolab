@@ -122,6 +122,8 @@ class LocalAccessGuard:
                     ]
                     if path.startswith(("/api/", "/v1/")):
                         extra.append((b"cache-control", b"no-store"))
+                    elif path == "/" or path.startswith("/assets/"):
+                        extra.append((b"cache-control", b"no-cache"))
                     for k, v in extra:
                         if k not in existing:
                             headers.append((k, v))

@@ -71,18 +71,21 @@ def test_agent_runtime_reduces_concurrency_before_context(tmp_path, monkeypatch)
         handle.truncate(8 * 1024 ** 3)
     parallel_large, context_large, _ = namespace["choose_runtime"](large_model, 16, 15)
 
-    # On 16 GB VRAM, AUTO caps parallel so every slot gets >= 32768 tokens.
-    assert parallel_small == 1 and context_small == 32768
-    assert parallel_medium == 1 and context_medium == 32768
-    assert parallel_large == 1 and context_large == 32768
-    assert context_small // parallel_small >= 32768
-    assert context_medium // parallel_medium >= 32768
-    assert context_large // parallel_large >= 32768
+    # Dynamic AUTO sizing (non-GGUF fixtures use conservative q8_0 fallback estimates):
+    # - 2 GB (17 KB/tok) on 16 GB -> 262144 total, 4 slots x 65536
+    # - 4 GB (68 KB/tok) on 16 GB -> 131072 total, 2 slots x 65536
+    # - 8 GB (102 KB/tok) on 16 GB -> 65536 total, 1 slot x 65536
+    assert parallel_small == 4 and context_small == 262144
+    assert parallel_medium == 2 and context_medium == 131072
+    assert parallel_large == 1 and context_large == 65536
+    assert context_small // parallel_small >= 65536
+    assert context_medium // parallel_medium >= 65536
+    assert context_large // parallel_large >= 65536
 
-    # On 24 GB VRAM with a small model, AUTO allows 2 parallel slots at 65536 ctx (32768/slot).
+    # On 24 GB VRAM with a small model, AUTO scales up while keeping >= 65536/slot.
     parallel_l4, context_l4, _ = namespace["choose_runtime"](small_model, 24, 22)
-    assert parallel_l4 == 2 and context_l4 == 65536
-    assert context_l4 // parallel_l4 >= 32768
+    assert parallel_l4 == 4 and context_l4 == 262144
+    assert context_l4 // parallel_l4 >= 65536
 
 
 def test_agent_output_parser_preserves_step_progress():

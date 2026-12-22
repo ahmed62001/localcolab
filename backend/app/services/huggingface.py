@@ -128,7 +128,7 @@ class HuggingFaceService:
     async def list_gguf_files(self, repo_id: str) -> list[dict[str, Any]]:
         repo_id = validate_repo_id(repo_id)
         async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-            response = await client.get(f"{self.BASE}/models/{repo_id}")
+            response = await client.get(f"{self.BASE}/models/{repo_id}", params={"blobs": "true"})
             if response.status_code == 401 or response.status_code == 403:
                 raise HuggingFaceError("This repository is private or gated. v1 currently supports public GGUF files only.")
             if response.status_code == 404:
@@ -140,9 +140,14 @@ class HuggingFaceService:
             filename = sibling.get("rfilename", "")
             if (isinstance(filename, str) and filename.lower().endswith(".gguf")
                     and not re.search(r"-\d{5}-of-\d{5}\.gguf$", filename, re.IGNORECASE)):
-                size = sibling.get("size")
-                if size is None:
-                    size = ((sibling.get("lfs") or {}).get("size"))
+                raw_size = sibling.get("size")
+                if raw_size is None:
+                    raw_size = (sibling.get("lfs") or {}).get("size")
+                size = (
+                    int(raw_size)
+                    if isinstance(raw_size, (int, float)) and not isinstance(raw_size, bool) and raw_size > 0
+                    else None
+                )
                 files.append({"filename": filename, "size_bytes": size})
         if not files:
             raise HuggingFaceError("No GGUF files were found in this repository.")

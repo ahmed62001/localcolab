@@ -197,3 +197,346 @@ async def test_cli_line_filters_harmless_hf_token_warning(tmp_path):
 
     logs = [e["message"] for e in events.history if e.get("type") == "log"]
     assert logs == ["Real CUDA warning: low VRAM headroom"]
+
+
+def _patch_session_paths(tmp_path: Path, monkeypatch):
+    cache_dir = tmp_path / "cache"
+    jobs_dir = tmp_path / "jobs"
+    monkeypatch.setattr(type(settings), "cache_dir", property(lambda self: cache_dir), raising=False)
+    monkeypatch.setattr(type(settings), "jobs_dir", property(lambda self: jobs_dir), raising=False)
+    monkeypatch.setattr(type(settings), "build_cache", property(lambda self: cache_dir / "llama-build.tar.gz"), raising=False)
+    monkeypatch.setattr(type(settings), "build_cache_metadata", property(lambda self: cache_dir / "llama-build.metadata.json"), raising=False)
+    monkeypatch.setattr(type(settings), "state_file", property(lambda self: tmp_path / "state.json"), raising=False)
+    return cache_dir, jobs_dir
+
+
+def _write_verified_arch_cache(cache_dir: Path, arch: str, payload: bytes, monkeypatch=None, tier: str | None = None):
+    import hashlib
+    from app.services import build_manager as bm
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(payload).hexdigest()
+    archive, sha_file, meta_file = bm.cache_paths_for_arch(arch)
+    archive.write_bytes(payload)
+    sha_file.write_text(f"{digest}\n", encoding="ascii")
+    meta_file.write_text(json.dumps({"gpu_arch": arch, "archive_sha256": digest}), encoding="utf-8")
+    if monkeypatch is not None and tier is not None:
+        orig = dict(bm.PINNED_RELEASES[tier])
+        monkeypatch.setitem(bm.PINNED_RELEASES, tier, {**orig, "size": len(payload), "sha256": digest})
+    return archive, digest
+
+
+def _extract_bootstrap_config(script_path: Path) -> dict:
+    import ast
+    text = script_path.read_text("utf-8")
+    for line in text.splitlines():
+        if line.startswith("CONFIG = json.loads(") and line.endswith(")"):
+            inner = line[len("CONFIG = json.loads("):-1]
+            return json.loads(ast.literal_eval(inner))
+    raise AssertionError("CONFIG literal not found in rendered bootstrap script")
+
+
+class _StubTunnel:
+    def __init__(self):
+        self.start_calls = []
+        self.stop_calls = 0
+
+    async def start(self, session_name):
+        self.start_calls.append(session_name)
+
+    async def stop(self):
+        self.stop_calls += 1
+
+
+def test_runner_config_carries_pinned_release_and_fallback_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        type(settings), "jobs_dir", property(lambda self: tmp_path), raising=False
+    )
+    release = {
+        "arch": "sm75",
+        "url": "https://github.com/example/releases/download/v1/sm75.tar.gz",
+        "size": 12345,
+        "sha256": "c" * 64,
+    }
+    script = AgentScriptBuilder().build(
+        "owner/model", "model.gguf", False,
+        pinned_release=release,
+        use_cached_fallback=True,
+    )
+    cfg = _extract_bootstrap_config(script)
+    assert cfg["pinned_release"] == release
+    assert cfg["use_cached_fallback"] is True
+
+
+@pytest.mark.asyncio
+async def test_start_workflow_prefers_in_colab_pinned_download_and_never_uploads_cache(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    cache_dir, _ = _patch_session_paths(tmp_path, monkeypatch)
+    archive, _ = _write_verified_arch_cache(cache_dir, "sm75", b"cached-t4-archive", monkeypatch, tier="T4")
+
+    cli_calls: list[tuple] = []
+    captured_configs: list[dict] = []
+
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            cli_calls.append(args)
+            on_line = kwargs.get("on_line")
+            if args[0] == "exec":
+                script_path = Path(args[args.index("-f") + 1])
+                captured_configs.append(_extract_bootstrap_config(script_path))
+                if on_line:
+                    await on_line(
+                        'LOCALCOLAB_EVENT={"phase":"downloading_build","progress":40,"step_progress":50,'
+                        '"message":"Downloading pinned build inside Colab (T4 / sm75, 50%)."}'
+                    )
+                    await on_line(
+                        'LOCALCOLAB_RESULT={"gpu_name":"Tesla T4","vram_total_gb":15.0,"vram_free_gb":14.0,'
+                        '"filename":"model.gguf","gpu_arch":"sm75","build_source":"pinned-release"}'
+                    )
+            return sm.CommandResult(0, "ok")
+
+    class SpyBuilds:
+        def __init__(self):
+            self.calls = 0
+
+        async def download_pinned_build(self, tier, events):
+            self.calls += 1
+            raise AssertionError("must not routinely save local cache after session startup")
+
+    store = StateStore(path=tmp_path / "state.json")
+    store.update("settings", {"gpu_selection": "T4"})
+    events = EventBus()
+    tunnel = _StubTunnel()
+    builds = SpyBuilds()
+    manager = sm.SessionManager(FakeCLI(), None, tunnel, store, events, builds=builds)
+    manager._ensure_monitor = lambda: None
+
+    await manager._start_workflow("owner/model", "model.gguf")
+
+    verbs = [c[0] for c in cli_calls]
+    assert verbs == ["new", "exec"]
+    assert "upload" not in verbs
+    assert "download" not in verbs
+    assert builds.calls == 0
+    assert archive.exists()  # existing local cache is preserved
+    assert len(captured_configs) == 1
+    assert captured_configs[0]["cached_archive"] == ""
+    assert captured_configs[0]["use_cached_fallback"] is False
+    assert captured_configs[0]["pinned_release"]["arch"] == "sm75"
+    assert "llama-v1.1.1-sm75-cuda13.0-1579b025" in captured_configs[0]["pinned_release"]["url"]
+    messages = [str(e.get("message") or "") for e in events.history]
+    assert any("Downloading pinned build inside Colab" in m for m in messages)
+    assert not any(e.get("status") == "saving_build" for e in events.history)
+    assert store.get("session", "status") == "running"
+    assert len(tunnel.start_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_start_workflow_falls_back_to_local_cache_on_download_failure(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    cache_dir, _ = _patch_session_paths(tmp_path, monkeypatch)
+    archive, digest = _write_verified_arch_cache(cache_dir, "sm75", b"cached-t4-fallback", monkeypatch, tier="T4")
+
+    cli_calls: list[tuple] = []
+    captured_configs: list[dict] = []
+    exec_count = 0
+
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            nonlocal exec_count
+            cli_calls.append(args)
+            on_line = kwargs.get("on_line")
+            if args[0] == "exec":
+                exec_count += 1
+                script_path = Path(args[args.index("-f") + 1])
+                captured_configs.append(_extract_bootstrap_config(script_path))
+                if exec_count == 1:
+                    fail_line = (
+                        'LOCALCOLAB_EVENT={"phase":"downloading_build","message":'
+                        '"Pinned T4 (sm75) build download failed inside Colab: network unreachable",'
+                        '"progress":20,"build_download_failed":true,"gpu_arch":"sm75"}'
+                    )
+                    if on_line:
+                        await on_line(fail_line)
+                    return sm.CommandResult(1, fail_line)
+                if on_line:
+                    await on_line(
+                        'LOCALCOLAB_RESULT={"gpu_name":"Tesla T4","vram_total_gb":15.0,"vram_free_gb":14.0,'
+                        '"filename":"model.gguf","gpu_arch":"sm75","build_source":"cache"}'
+                    )
+                return sm.CommandResult(0, "ok")
+            return sm.CommandResult(0, "ok")
+
+    store = StateStore(path=tmp_path / "state.json")
+    store.update("settings", {"gpu_selection": "T4"})
+    events = EventBus()
+    tunnel = _StubTunnel()
+    manager = sm.SessionManager(FakeCLI(), None, tunnel, store, events)
+    manager._ensure_monitor = lambda: None
+
+    await manager._start_workflow("owner/model", "model.gguf")
+
+    verbs = [c[0] for c in cli_calls]
+    assert verbs == ["new", "exec", "upload", "exec"]
+    upload_call = cli_calls[2]
+    assert upload_call[3] == str(archive)
+    assert upload_call[4] == "/content/llama-build-cache.tar.gz"
+    assert len(captured_configs) == 2
+    assert captured_configs[0]["use_cached_fallback"] is False
+    assert captured_configs[0]["cached_archive"] == ""
+    assert captured_configs[1]["use_cached_fallback"] is True
+    assert captured_configs[1]["cached_archive"] == "/content/llama-build-cache.tar.gz"
+    assert captured_configs[1]["cached_archive_sha256"] == digest
+    assert captured_configs[1]["cached_arch"] == "sm75"
+    messages = [str(e.get("message") or "") for e in events.history]
+    assert any("Downloading pinned build inside Colab" in m for m in messages)
+    assert any("Restoring local cache (download failed)" in m for m in messages)
+    assert store.get("session", "status") == "running"
+
+
+@pytest.mark.asyncio
+async def test_start_workflow_download_failure_without_cache_fails_clearly_with_rollback(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    _patch_session_paths(tmp_path, monkeypatch)
+    cli_calls: list[tuple] = []
+
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            cli_calls.append(args)
+            on_line = kwargs.get("on_line")
+            if args[0] == "exec":
+                fail_line = (
+                    'LOCALCOLAB_EVENT={"phase":"downloading_build","message":'
+                    '"Pinned T4 (sm75) build download failed inside Colab: timed out",'
+                    '"progress":20,"build_download_failed":true,"gpu_arch":"sm75"}'
+                )
+                if on_line:
+                    await on_line(fail_line)
+                return sm.CommandResult(1, fail_line)
+            return sm.CommandResult(0, "ok")
+
+    store = StateStore(path=tmp_path / "state.json")
+    store.update("settings", {"gpu_selection": "T4"})
+    events = EventBus()
+    tunnel = _StubTunnel()
+    manager = sm.SessionManager(FakeCLI(), None, tunnel, store, events)
+
+    await manager._start_workflow("owner/model", "model.gguf")
+
+    verbs = [c[0] for c in cli_calls]
+    assert verbs == ["new", "exec", "stop"]
+    assert "upload" not in verbs
+    assert tunnel.stop_calls == 1
+    assert tunnel.start_calls == []
+    assert store.get("session", "status") == "error"
+    assert store.get("session", "session_name") is None
+    err = store.get("session", "error") or ""
+    assert "download failed" in err.lower()
+    assert "no valid local cache" in err.lower()
+
+
+@pytest.mark.asyncio
+async def test_start_workflow_download_failure_ignores_arch_mismatch_cache(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    cache_dir, _ = _patch_session_paths(tmp_path, monkeypatch)
+    l4_archive, l4_digest = _write_verified_arch_cache(cache_dir, "sm89", b"cached-l4-archive", monkeypatch, tier="L4")
+    # Also place a verified legacy cache tagged as sm89 to confirm it is never uploaded for T4 (sm75).
+    legacy_archive = cache_dir / "llama-build.tar.gz"
+    legacy_archive.write_bytes(b"cached-l4-archive")
+    (cache_dir / "llama-build.tar.gz.sha256").write_text(f"{l4_digest}\n", encoding="ascii")
+    (cache_dir / "llama-build.metadata.json").write_text(
+        json.dumps({"gpu_arch": "sm89", "archive_sha256": l4_digest}), encoding="utf-8"
+    )
+
+    cli_calls: list[tuple] = []
+
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            cli_calls.append(args)
+            on_line = kwargs.get("on_line")
+            if args[0] == "exec":
+                fail_line = (
+                    'LOCALCOLAB_EVENT={"phase":"downloading_build","message":'
+                    '"Pinned T4 (sm75) build download failed inside Colab: DNS failure",'
+                    '"progress":20,"build_download_failed":true,"gpu_arch":"sm75"}'
+                )
+                if on_line:
+                    await on_line(fail_line)
+                return sm.CommandResult(1, fail_line)
+            return sm.CommandResult(0, "ok")
+
+    store = StateStore(path=tmp_path / "state.json")
+    store.update("settings", {"gpu_selection": "T4"})
+    events = EventBus()
+    tunnel = _StubTunnel()
+    manager = sm.SessionManager(FakeCLI(), None, tunnel, store, events)
+
+    await manager._start_workflow("owner/model", "model.gguf")
+
+    verbs = [c[0] for c in cli_calls]
+    assert verbs == ["new", "exec", "stop"]
+    assert "upload" not in verbs
+    assert l4_archive.exists()
+    assert legacy_archive.exists()
+    assert store.get("session", "status") == "error"
+    assert store.get("session", "session_name") is None
+    err = store.get("session", "error") or ""
+    assert "arch mismatch" in err.lower()
+    assert "sm89" in err and "sm75" in err
+
+
+@pytest.mark.asyncio
+async def test_start_workflow_non_pinned_gpu_builds_inside_colab_without_upload_or_save(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    cache_dir, _ = _patch_session_paths(tmp_path, monkeypatch)
+    _write_verified_arch_cache(cache_dir, "sm75", b"cached-t4-archive", monkeypatch, tier="T4")
+
+    cli_calls: list[tuple] = []
+    captured_configs: list[dict] = []
+
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            cli_calls.append(args)
+            on_line = kwargs.get("on_line")
+            if args[0] == "exec":
+                script_path = Path(args[args.index("-f") + 1])
+                captured_configs.append(_extract_bootstrap_config(script_path))
+                if on_line:
+                    await on_line(
+                        'LOCALCOLAB_RESULT={"gpu_name":"NVIDIA A100","vram_total_gb":40.0,"vram_free_gb":39.0,'
+                        '"filename":"model.gguf","gpu_arch":"sm80","build_source":"source-build"}'
+                    )
+            return sm.CommandResult(0, "ok")
+
+    store = StateStore(path=tmp_path / "state.json")
+    store.update("settings", {
+        "gpu_selection": "AUTO",
+        "gpu_tier_attempts": "A100",
+        "gpu_tier_attempts_explicit": True,
+    })
+    events = EventBus()
+    tunnel = _StubTunnel()
+    manager = sm.SessionManager(FakeCLI(), None, tunnel, store, events)
+    manager._ensure_monitor = lambda: None
+
+    await manager._start_workflow("owner/model", "model.gguf")
+
+    verbs = [c[0] for c in cli_calls]
+    assert verbs == ["new", "exec"]
+    assert "upload" not in verbs
+    assert "download" not in verbs
+    assert len(captured_configs) == 1
+    assert captured_configs[0]["pinned_release"] is None
+    assert captured_configs[0]["cached_archive"] == ""
+    assert captured_configs[0]["use_cached_fallback"] is False
+    assert store.get("session", "status") == "running"

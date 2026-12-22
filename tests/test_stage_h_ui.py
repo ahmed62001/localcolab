@@ -137,17 +137,18 @@ def test_frontend_refresh_state_no_null_error_and_live_running_in_chromium():
             return
 
         def do_GET(self):
-            if self.path == "/":
+            path = self.path.split("?", 1)[0]
+            if path == "/":
                 body, ctype = (_REPO_ROOT / "frontend" / "index.html").read_bytes(), "text/html"
-            elif self.path == "/assets/app.js":
+            elif path == "/assets/app.js":
                 body, ctype = probe_js.encode("utf-8"), "application/javascript"
-            elif self.path == "/assets/styles.css":
+            elif path == "/assets/styles.css":
                 body, ctype = (_REPO_ROOT / "frontend" / "styles.css").read_bytes(), "text/css"
-            elif self.path == "/api/state":
+            elif path == "/api/state":
                 body, ctype = json.dumps(state_payload).encode("utf-8"), "application/json"
-            elif self.path == "/api/notifications":
+            elif path == "/api/notifications":
                 body, ctype = b'{"items":[],"unread_count":0}', "application/json"
-            elif self.path == "/api/history":
+            elif path == "/api/history":
                 body, ctype = b'{"items":[]}', "application/json"
             else:
                 self.send_response(404)
@@ -253,17 +254,18 @@ def test_single_page_scroll_layout_nav_i18n_and_theme_in_chromium():
             return
 
         def do_GET(self):
-            if self.path == "/":
+            path = self.path.split("?", 1)[0]
+            if path == "/":
                 body, ctype = (_REPO_ROOT / "frontend" / "index.html").read_bytes(), "text/html"
-            elif self.path == "/assets/app.js":
+            elif path == "/assets/app.js":
                 body, ctype = probe_js.encode("utf-8"), "application/javascript"
-            elif self.path == "/assets/styles.css":
+            elif path == "/assets/styles.css":
                 body, ctype = (_REPO_ROOT / "frontend" / "styles.css").read_bytes(), "text/css"
-            elif self.path == "/api/state":
+            elif path == "/api/state":
                 body, ctype = json.dumps(state_payload).encode("utf-8"), "application/json"
-            elif self.path == "/api/notifications":
+            elif path == "/api/notifications":
                 body, ctype = b'{"items":[],"unread_count":0}', "application/json"
-            elif self.path == "/api/history":
+            elif path == "/api/history":
                 body, ctype = b'{"items":[]}', "application/json"
             else:
                 self.send_response(404)

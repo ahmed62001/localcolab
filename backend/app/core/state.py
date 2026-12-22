@@ -24,7 +24,15 @@ _DEFAULT: dict[str, Any] = {
         "filename": None, "started_at": None, "last_activity": None,
         "error": None, "progress": 0, "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0},
         "message": "Ready", "idle_warning": False,
+        "idle_auto_stop_deadline": None, "idle_auto_stop_countdown_seconds": None,
         "gpu_name": None, "vram_total_gb": None, "vram_free_gb": None,
+        "context": None, "parallel": None, "per_slot_context": None, "sizing_summary": None,
+        "cache_key": None,
+        "last_prompt_tokens": 0, "last_cached_tokens": 0,
+        "last_completion_tokens": 0, "last_prefill_ms": 0.0,
+        "total_prompt_tokens": 0, "total_completion_tokens": 0,
+        "total_cached_tokens": 0, "last_cache_reported": False,
+        "last_metrics_source": None,
         "generation_speed": 0.0, "request_count": 0, "token_count": 0,
     },
     "settings": {
@@ -34,8 +42,38 @@ _DEFAULT: dict[str, Any] = {
         "gpu_selection": "AUTO",
         "context_size": "AUTO",
         "parallel_requests": "AUTO",
+        "usage_preset": "agent",
+        "prompt_caching": True,
+        "idle_auto_stop_enabled": False,
+        "idle_auto_stop_minutes": 30,
     },
 }
+
+
+def session_metrics_reset_patch(
+    *,
+    started_at: str | None = None,
+    last_activity: str | None = None,
+) -> dict[str, Any]:
+    """Return a patch that resets all per-session live metrics."""
+    return {
+        "started_at": started_at,
+        "last_activity": last_activity,
+        "generation_speed": 0.0,
+        "request_count": 0,
+        "token_count": 0,
+        "total_prompt_tokens": 0,
+        "total_completion_tokens": 0,
+        "total_cached_tokens": 0,
+        "last_prompt_tokens": 0,
+        "last_cached_tokens": 0,
+        "last_completion_tokens": 0,
+        "last_prefill_ms": 0.0,
+        "last_cache_reported": False,
+        "last_metrics_source": None,
+        "idle_auto_stop_deadline": None,
+        "idle_auto_stop_countdown_seconds": None,
+    }
 
 
 class StateStore:
@@ -123,13 +161,44 @@ class StateStore:
             self._state["session"].update(values)
             self.save()
 
-    def increment_metrics(self, requests: int = 0, tokens: int = 0, speed: float | None = None) -> None:
+    def increment_metrics(
+        self,
+        requests: int = 0,
+        tokens: int = 0,
+        speed: float | None = None,
+        prompt_tokens: int | None = None,
+        cached_tokens: int | None = None,
+        prefill_ms: float | None = None,
+        completion_tokens: int | None = None,
+        cache_reported: bool | None = None,
+        metrics_source: str | None = None,
+    ) -> None:
         with self._lock:
             s = self._state["session"]
             s["request_count"] = int(s.get("request_count", 0)) + requests
             s["token_count"] = int(s.get("token_count", 0)) + tokens
             if speed is not None:
                 s["generation_speed"] = round(max(0.0, speed), 2)
+            if prompt_tokens is not None:
+                p = max(0, int(prompt_tokens))
+                s["last_prompt_tokens"] = p
+                s["total_prompt_tokens"] = int(s.get("total_prompt_tokens", 0)) + p
+            if completion_tokens is not None:
+                comp = max(0, int(completion_tokens))
+                s["last_completion_tokens"] = comp
+                s["total_completion_tokens"] = int(s.get("total_completion_tokens", 0)) + comp
+            if cached_tokens is not None:
+                c = max(0, int(cached_tokens))
+                s["last_cached_tokens"] = c
+                s["total_cached_tokens"] = int(s.get("total_cached_tokens", 0)) + c
+            if prefill_ms is not None:
+                s["last_prefill_ms"] = round(max(0.0, float(prefill_ms)), 1)
+            if cache_reported is not None:
+                s["last_cache_reported"] = bool(cache_reported)
+            if metrics_source is not None:
+                s["last_metrics_source"] = str(metrics_source)
             s["last_activity"] = utc_now()
             s["idle_warning"] = False
+            s["idle_auto_stop_deadline"] = None
+            s["idle_auto_stop_countdown_seconds"] = None
             self.save()

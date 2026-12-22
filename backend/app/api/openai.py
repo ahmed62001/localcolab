@@ -141,9 +141,153 @@ async def _log_upstream_error(request: Request, status_code: int, message: str) 
         })
 
 
+def _prepare_upstream_payload(payload: dict, streaming: bool, *, cache_prompt: bool = True) -> bytes:
+    """Enable/disable llama-server prefix prompt caching and stream usage reporting without touching messages."""
+    out = dict(payload)
+    out.setdefault("cache_prompt", bool(cache_prompt))
+    if streaming:
+        stream_opts = out.get("stream_options")
+        if stream_opts is None:
+            out["stream_options"] = {"include_usage": True}
+        elif isinstance(stream_opts, dict) and "include_usage" not in stream_opts:
+            merged = dict(stream_opts)
+            merged["include_usage"] = True
+            out["stream_options"] = merged
+    return json.dumps(out, separators=(",", ":")).encode("utf-8")
+
+
+def _extract_request_metrics(data: dict, elapsed: float) -> dict:
+    """Extract prompt, cached, prefill timing, and generation speed metrics from a server response."""
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    timings = data.get("timings") if isinstance(data.get("timings"), dict) else {}
+
+    prompt_tokens: int | None = None
+    if usage.get("prompt_tokens") is not None:
+        prompt_tokens = int(usage["prompt_tokens"])
+    elif timings.get("prompt_n") is not None or timings.get("cache_n") is not None:
+        prompt_tokens = int(timings.get("cache_n") or 0) + int(timings.get("prompt_n") or 0)
+
+    cached_tokens: int | None = None
+    details = usage.get("prompt_tokens_details")
+    if isinstance(details, dict) and details.get("cached_tokens") is not None:
+        cached_tokens = int(details["cached_tokens"])
+    elif timings.get("cache_n") is not None:
+        cached_tokens = int(timings["cache_n"])
+
+    completion_tokens = 0
+    if usage.get("completion_tokens") is not None:
+        completion_tokens = int(usage["completion_tokens"])
+    elif timings.get("predicted_n") is not None:
+        completion_tokens = int(timings["predicted_n"])
+
+    total_tokens = int(usage.get("total_tokens") or 0)
+    if not total_tokens:
+        total_tokens = (prompt_tokens or 0) + completion_tokens
+
+    prefill_ms: float | None = None
+    if timings.get("prompt_ms") is not None:
+        try:
+            prefill_ms = float(timings["prompt_ms"])
+        except (TypeError, ValueError):
+            prefill_ms = None
+
+    speed: float | None = None
+    speed_source = "estimated"
+    if timings.get("predicted_per_second") is not None:
+        try:
+            tps = float(timings["predicted_per_second"])
+            if tps > 0:
+                speed = tps
+                speed_source = "server"
+        except (TypeError, ValueError):
+            pass
+    if speed is None:
+        denom = max(elapsed, 0.001)
+        speed = (completion_tokens or total_tokens) / denom
+
+    return {
+        "prompt_tokens": prompt_tokens,
+        "cached_tokens": cached_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+        "prefill_ms": prefill_ms,
+        "speed": speed,
+        "speed_source": speed_source,
+        "cache_reported": cached_tokens is not None,
+    }
+
+
+def _format_request_metrics_log(metrics: dict) -> str:
+    parts: list[str] = []
+    pt = metrics.get("prompt_tokens")
+    ct = metrics.get("cached_tokens")
+    if pt is not None:
+        if ct is not None and pt > 0:
+            pct = round((ct / pt) * 100)
+            parts.append(f"prompt {pt} tok (cached {ct}, {pct}% hit)")
+        elif ct is not None:
+            parts.append(f"prompt {pt} tok (cached {ct})")
+        else:
+            parts.append(f"prompt {pt} tok")
+    pm = metrics.get("prefill_ms")
+    if pm is not None:
+        parts.append(f"prefill {pm:.0f} ms")
+    sp = metrics.get("speed")
+    comp = metrics.get("completion_tokens")
+    if sp is not None:
+        gen_part = f"gen {sp:.1f} tok/s"
+        if comp:
+            gen_part += f" ({comp} tok)"
+        parts.append(gen_part)
+    return "Request: " + ", ".join(parts) if parts else "Request completed."
+
+
+async def _record_request_metrics(request: Request, metrics: dict) -> None:
+    await asyncio.to_thread(
+        request.app.state.store.increment_metrics,
+        tokens=int(metrics.get("total_tokens") or 0),
+        speed=metrics.get("speed"),
+        prompt_tokens=metrics.get("prompt_tokens"),
+        cached_tokens=metrics.get("cached_tokens"),
+        prefill_ms=metrics.get("prefill_ms"),
+        completion_tokens=metrics.get("completion_tokens"),
+        cache_reported=metrics.get("cache_reported"),
+        metrics_source=metrics.get("speed_source"),
+    )
+    events = getattr(request.app.state, "events", None)
+    if events is not None:
+        await events.publish({
+            "type": "log",
+            "level": "info",
+            "message": _format_request_metrics_log(metrics),
+        })
+        await events.publish({
+            "type": "metrics",
+            "prompt_tokens": metrics.get("prompt_tokens"),
+            "cached_tokens": metrics.get("cached_tokens"),
+            "completion_tokens": metrics.get("completion_tokens"),
+            "total_tokens": metrics.get("total_tokens"),
+            "prefill_ms": metrics.get("prefill_ms"),
+            "cache_reported": metrics.get("cache_reported"),
+            "metrics_source": metrics.get("speed_source"),
+            "generation_speed": round(max(0.0, float(metrics.get("speed") or 0.0)), 2),
+        })
+
+
 async def _upstream(request: Request) -> httpx.AsyncClient:
     """Create an upstream HTTP client when a session is running."""
-    if request.app.state.store.get("session", "status") != "running":
+    status = request.app.state.store.get("session", "status")
+    if status == "reconnecting":
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": "The private SSH tunnel to Colab is reconnecting. Please retry shortly.",
+                "type": "service_unavailable",
+                "code": "tunnel_reconnecting",
+            },
+            headers={"Retry-After": "5"},
+        )
+    if status != "running":
         raise HTTPException(status_code=503, detail="No model session is currently running.")
     return httpx.AsyncClient(timeout=httpx.Timeout(settings.request_timeout_seconds, connect=5.0),
                              limits=httpx.Limits(max_connections=12, max_keepalive_connections=6))
@@ -183,6 +327,8 @@ async def chat_completions(request: Request):
         raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
 
     streaming = bool(payload.get("stream"))
+    prompt_caching = bool(request.app.state.store.get("settings", "prompt_caching", default=True))
+    upstream_body = _prepare_upstream_payload(payload, streaming, cache_prompt=prompt_caching)
     acquired = await _acquire_v1_slot()
     client: httpx.AsyncClient | None = None
     url = f"http://{settings.local_api_host}:{settings.local_api_port}/v1/chat/completions"
@@ -192,8 +338,15 @@ async def chat_completions(request: Request):
         response: httpx.Response | None = None
         try:
             client = await _upstream(request)
+            had_countdown = bool(request.app.state.store.get("session", "idle_auto_stop_deadline"))
             await asyncio.to_thread(request.app.state.store.increment_metrics, requests=1)
-            req = client.build_request("POST", url, content=body,
+            if had_countdown:
+                events = getattr(request.app.state, "events", None)
+                if events is not None:
+                    cancel_msg = "New request received; idle auto-stop countdown cancelled."
+                    await events.publish({"type": "log", "level": "info", "message": cancel_msg})
+                    await events.publish({"type": "idle_auto_stop", "status": "cancelled", "message": cancel_msg})
+            req = client.build_request("POST", url, content=upstream_body,
                                        headers={"content-type": "application/json"})
             response = await client.send(req, stream=True)
             if response.status_code >= 400:
@@ -228,11 +381,30 @@ async def chat_completions(request: Request):
         async def iterator() -> AsyncIterator[bytes]:
             output_chars = 0
             completed = False
+            sse_buf = b""
+            captured_usage: dict | None = None
+            captured_timings: dict | None = None
             try:
                 async for chunk in active_response.aiter_bytes():
                     if await request.is_disconnected():
                         break
                     output_chars += len(chunk)
+                    sse_buf += chunk
+                    while b"\n" in sse_buf:
+                        raw_line, sse_buf = sse_buf.split(b"\n", 1)
+                        line = raw_line.strip()
+                        if line.startswith(b"data:"):
+                            data_part = line[5:].strip()
+                            if data_part and data_part != b"[DONE]":
+                                try:
+                                    parsed = json.loads(data_part)
+                                    if isinstance(parsed, dict):
+                                        if isinstance(parsed.get("usage"), dict):
+                                            captured_usage = parsed["usage"]
+                                        if isinstance(parsed.get("timings"), dict):
+                                            captured_timings = parsed["timings"]
+                                except (ValueError, TypeError):
+                                    pass
                     yield chunk
                 completed = True
             except (asyncio.CancelledError, GeneratorExit):
@@ -249,35 +421,48 @@ async def chat_completions(request: Request):
                 if acquired:
                     _release_v1_slot()
                 if completed:
-                    tokens = max(0, output_chars // 16)
                     elapsed = max(time.monotonic() - started, 0.001)
-                    await asyncio.to_thread(request.app.state.store.increment_metrics, tokens=tokens, speed=tokens / elapsed)
+                    if captured_usage or captured_timings:
+                        meta = {}
+                        if captured_usage:
+                            meta["usage"] = captured_usage
+                        if captured_timings:
+                            meta["timings"] = captured_timings
+                        metrics = _extract_request_metrics(meta, elapsed)
+                        await _record_request_metrics(request, metrics)
+                    else:
+                        tokens = max(0, output_chars // 16)
+                        await asyncio.to_thread(request.app.state.store.increment_metrics, tokens=tokens, speed=tokens / elapsed)
 
         return StreamingResponse(iterator(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     try:
         client = await _upstream(request)
+        had_countdown = bool(request.app.state.store.get("session", "idle_auto_stop_deadline"))
         await asyncio.to_thread(request.app.state.store.increment_metrics, requests=1)
-        response = await client.post(url, content=body, headers={"content-type": "application/json"})
+        if had_countdown:
+            events = getattr(request.app.state, "events", None)
+            if events is not None:
+                cancel_msg = "New request received; idle auto-stop countdown cancelled."
+                await events.publish({"type": "log", "level": "info", "message": cancel_msg})
+                await events.publish({"type": "idle_auto_stop", "status": "cancelled", "message": cancel_msg})
+        response = await client.post(url, content=upstream_body, headers={"content-type": "application/json"})
         if response.status_code >= 400:
             err_payload, err_msg = _parse_upstream_error(response.status_code, response.content)
             await _log_upstream_error(request, response.status_code, err_msg)
             return JSONResponse(status_code=response.status_code, content=err_payload)
         result = response.json()
-        usage = result.get("usage") if isinstance(result, dict) else {}
-        usage = usage if isinstance(usage, dict) else {}
-        total_tokens = int(usage.get("total_tokens") or usage.get("completion_tokens") or 0)
         elapsed = max(time.monotonic() - started, 0.001)
-        if not total_tokens and isinstance(result, dict):
+        metrics = _extract_request_metrics(result if isinstance(result, dict) else {}, elapsed)
+        if not metrics["total_tokens"] and isinstance(result, dict):
             choices = result.get("choices") or []
             text = "".join((choice.get("message") or {}).get("content", "") for choice in choices if isinstance(choice, dict))
-            total_tokens = max(0, len(text) // 4)
-        await asyncio.to_thread(
-            request.app.state.store.increment_metrics,
-            tokens=total_tokens,
-            speed=(int(usage.get("completion_tokens") or total_tokens) / elapsed),
-        )
+            metrics["total_tokens"] = max(0, len(text) // 4)
+            if not metrics["completion_tokens"]:
+                metrics["completion_tokens"] = metrics["total_tokens"]
+                metrics["speed"] = metrics["total_tokens"] / elapsed
+        await _record_request_metrics(request, metrics)
         return JSONResponse(result)
     except HTTPException:
         raise

@@ -14,7 +14,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     LOCALCOLAB_DATA_DIR=/data \
     LOCALCOLAB_CACHE_DIR=/cache \
     COLAB_CONFIG_PATH=/home/localcolab/.config/colab-cli/sessions.json \
-    PYTHON_KEYRING_BACKEND=app.colab.keyring_backend.PersistentFileKeyring
+    PYTHON_KEYRING_BACKEND=app.colab.keyring_backend.PersistentFileKeyring \
+    RES_OPTIONS="single-request-reopen timeout:2 attempts:3"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates openssh-client tini \

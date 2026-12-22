@@ -329,3 +329,71 @@ def test_state_connection_includes_model_id(client):
 
     store.replace_session({"repo_id": "Qwen/Qwen3.5-9B-GGUF"})
     assert c.get("/api/state").json()["connection"]["model_id"] == "Qwen3.5-9B-GGUF"
+
+
+def test_requests_during_reconnect_return_retryable_503(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.store.replace_session({"status": "reconnecting"})
+        headers = {"Authorization": f"Bearer {store.get('api_key')}"}
+
+        r_models = c.get("/v1/models", headers=headers)
+        assert r_models.status_code == 503
+        assert r_models.headers.get("retry-after") == "5"
+        assert r_models.json()["detail"]["code"] == "tunnel_reconnecting"
+
+        r_chat = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "hi"}], "stream": False},
+            headers=headers,
+        )
+        assert r_chat.status_code == 503
+        assert r_chat.headers.get("retry-after") == "5"
+        assert r_chat.json()["detail"]["code"] == "tunnel_reconnecting"
+
+        r_stream = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "hi"}], "stream": True},
+            headers=headers,
+        )
+        assert r_stream.status_code == 503
+        assert r_stream.headers.get("retry-after") == "5"
+        assert r_stream.json()["detail"]["code"] == "tunnel_reconnecting"
+
+        assert c.get("/api/state").json()["connection"]["tunnel_status"] == "reconnecting"
+
+
+def test_inflight_cut_stream_surfaces_real_502_error(tmp_path, monkeypatch):
+    class BrokenStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"part1"}}]}\n\n'
+            raise httpx.ReadError("incomplete chunked read")
+
+        async def aclose(self):
+            pass
+
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+
+    async def fake_upstream(request):
+        def handler(req):
+            return httpx.Response(200, stream=BrokenStream(), headers={"content-type": "text/event-stream"})
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(openai_module, "_upstream", fake_upstream)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.store.replace_session({"status": "running"})
+        headers = {"Authorization": f"Bearer {store.get('api_key')}"}
+        resp = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": [{"role": "user", "content": "hi"}], "stream": True},
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        body = resp.text
+        assert "part1" in body
+        assert "incomplete chunked read" in body
+        assert '"code": 502' in body
+        log_messages = [e.get("message", "") for e in c.app.state.events.history if e.get("type") == "log"]
+        assert any("HTTP 502" in m and "incomplete chunked read" in m for m in log_messages)
