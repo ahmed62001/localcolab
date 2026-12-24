@@ -42,6 +42,7 @@ MAX_ADMIN_SESSIONS = 64
 MAX_WS_SUBSCRIBERS = 20
 AUTH_FAILURE_WINDOW_SECONDS = 60.0
 MAX_AUTH_FAILURES_PER_WINDOW = 10
+MAX_AUTH_FAILURE_CLIENTS = 1024
 
 
 class StartRequest(BaseModel):
@@ -166,33 +167,104 @@ def _prune_admin_sessions(sessions: dict[str, float]) -> None:
         sessions.pop(oldest, None)
 
 
-def _has_valid_admin_credential(app: FastAPI, headers: dict[str, str], cookies: dict[str, str]) -> bool:
-    if not _admin_auth_required(app):
-        return True
-    expected = getattr(app.state, "admin_token", "")
-    if not expected:
-        return False
+def _client_ip(conn: Request | WebSocket) -> str:
+    if conn.client and conn.client.host:
+        return conn.client.host
+    return "unknown"
+
+
+def _get_auth_failures_store(app: FastAPI) -> dict[str, deque[float]]:
+    store = getattr(app.state, "auth_failures", None)
+    if not isinstance(store, dict):
+        store = {}
+        app.state.auth_failures = store
+    return store
+
+
+def _prune_ip_failures(store: dict[str, deque[float]], client_ip: str, now: float) -> deque[float] | None:
+    bucket = store.get(client_ip)
+    if bucket is None:
+        return None
+    while bucket and now - bucket[0] > AUTH_FAILURE_WINDOW_SECONDS:
+        bucket.popleft()
+    if not bucket:
+        store.pop(client_ip, None)
+        return None
+    return bucket
+
+
+def _is_auth_rate_limited(app: FastAPI, client_ip: str, now: float | None = None) -> bool:
+    current = time.monotonic() if now is None else now
+    store = _get_auth_failures_store(app)
+    bucket = _prune_ip_failures(store, client_ip, current)
+    return bucket is not None and len(bucket) >= MAX_AUTH_FAILURES_PER_WINDOW
+
+
+def _record_auth_failure(app: FastAPI, client_ip: str, now: float | None = None) -> None:
+    current = time.monotonic() if now is None else now
+    store = _get_auth_failures_store(app)
+    bucket = _prune_ip_failures(store, client_ip, current)
+    if bucket is None:
+        if len(store) >= MAX_AUTH_FAILURE_CLIENTS:
+            for ip in list(store.keys()):
+                _prune_ip_failures(store, ip, current)
+            if len(store) >= MAX_AUTH_FAILURE_CLIENTS:
+                oldest_ip = min(store, key=lambda ip: store[ip][-1])
+                store.pop(oldest_ip, None)
+        bucket = deque(maxlen=MAX_AUTH_FAILURES_PER_WINDOW * 2)
+        store[client_ip] = bucket
+    bucket.append(current)
+
+
+def _extract_header_admin_tokens(headers: dict[str, str]) -> list[str]:
+    candidates: list[str] = []
     auth_header = headers.get("authorization", "")
     if auth_header.lower().startswith("bearer "):
-        provided = auth_header[7:].strip()
-        if provided and secrets.compare_digest(expected.encode("utf-8"), provided.encode("utf-8")):
-            return True
+        bearer_val = auth_header[7:].strip()
+        if bearer_val:
+            candidates.append(bearer_val)
     token_header = headers.get("x-localcolab-admin-token", "").strip()
-    if token_header and secrets.compare_digest(expected.encode("utf-8"), token_header.encode("utf-8")):
-        return True
+    if token_header:
+        candidates.append(token_header)
+    return candidates
+
+
+def _check_admin_credential(
+    app: FastAPI,
+    headers: dict[str, str],
+    cookies: dict[str, str],
+    client_ip: str,
+) -> Literal["ok", "unauthorized", "rate_limited"]:
+    if not _admin_auth_required(app):
+        return "ok"
+    expected = getattr(app.state, "admin_token", "")
+    if not expected:
+        return "unauthorized"
+    candidates = _extract_header_admin_tokens(headers)
+    if candidates:
+        if _is_auth_rate_limited(app, client_ip):
+            return "rate_limited"
+        expected_bytes = expected.encode("utf-8")
+        if any(secrets.compare_digest(expected_bytes, candidate.encode("utf-8")) for candidate in candidates):
+            return "ok"
+        _record_auth_failure(app, client_ip)
+        return "unauthorized"
     cookie_token = cookies.get(ADMIN_COOKIE_NAME, "")
     if cookie_token:
         sessions: dict[str, float] = getattr(app.state, "admin_sessions", {})
         _prune_admin_sessions(sessions)
         expires = sessions.get(cookie_token)
         if expires is not None and expires > time.monotonic():
-            return True
-    return False
+            return "ok"
+    return "unauthorized"
 
 
 async def require_admin(request: Request) -> None:
     headers = {k.lower(): v for k, v in request.headers.items()}
-    if not _has_valid_admin_credential(request.app, headers, request.cookies):
+    result = _check_admin_credential(request.app, headers, request.cookies, _client_ip(request))
+    if result == "rate_limited":
+        raise HTTPException(status_code=429, detail="Too many failed authentication attempts. Try again shortly.")
+    if result != "ok":
         raise HTTPException(
             status_code=401,
             detail={"message": "Admin authentication required.", "code": "admin_auth_required"},
@@ -206,11 +278,19 @@ async def require_csrf_header(request: Request) -> None:
         # Allow non-browser admin automation that explicitly presents a valid admin token header.
         expected = getattr(request.app.state, "admin_token", "")
         if expected:
-            auth_header = request.headers.get("authorization", "")
-            token_header = request.headers.get("x-localcolab-admin-token", "").strip()
-            candidate = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else token_header
-            if candidate and secrets.compare_digest(expected.encode("utf-8"), candidate.encode("utf-8")):
-                return
+            headers = {k.lower(): v for k, v in request.headers.items()}
+            candidates = _extract_header_admin_tokens(headers)
+            if candidates:
+                client_ip = _client_ip(request)
+                if _is_auth_rate_limited(request.app, client_ip):
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Too many failed authentication attempts. Try again shortly.",
+                    )
+                expected_bytes = expected.encode("utf-8")
+                if any(secrets.compare_digest(expected_bytes, candidate.encode("utf-8")) for candidate in candidates):
+                    return
+                _record_auth_failure(request.app, client_ip)
         raise HTTPException(status_code=403, detail="Missing required X-LocalColab-Request header.")
 
 
@@ -254,14 +334,14 @@ async def lifespan(app: FastAPI):
     app.state.admin_token = admin_token
     app.state.require_ui_auth = os.getenv("LOCALCOLAB_REQUIRE_UI_AUTH", "").strip().lower() in {"1", "true", "yes"}
     app.state.admin_sessions = {}
-    app.state.auth_failures = deque(maxlen=MAX_AUTH_FAILURES_PER_WINDOW * 2)
+    app.state.auth_failures = {}
     yield
     await tunnel.stop()
     if auth.process and auth.process.returncode is None:
         await auth.cancel()
 
 
-app = FastAPI(title="LocalColab", version="2.1.1", lifespan=lifespan)
+app = FastAPI(title="LocalColab", version="2.1.2", lifespan=lifespan)
 allowed_hosts = _parse_allowed_hosts()
 app.add_middleware(LocalAccessGuard, allowed_hosts=allowed_hosts)
 app.include_router(openai_router)
@@ -284,13 +364,11 @@ async def ui_unlock(payload: UnlockRequest, request: Request, response: Response
     if not expected:
         return {"unlocked": True, "auth_required": False}
     now = time.monotonic()
-    failures: deque[float] = request.app.state.auth_failures
-    while failures and now - failures[0] > AUTH_FAILURE_WINDOW_SECONDS:
-        failures.popleft()
-    if len(failures) >= MAX_AUTH_FAILURES_PER_WINDOW:
+    client_ip = _client_ip(request)
+    if _is_auth_rate_limited(request.app, client_ip, now):
         raise HTTPException(status_code=429, detail="Too many failed unlock attempts. Try again shortly.")
     if not secrets.compare_digest(expected.encode("utf-8"), payload.token.encode("utf-8")):
-        failures.append(now)
+        _record_auth_failure(request.app, client_ip, now)
         raise HTTPException(status_code=401, detail="Invalid admin token.")
     sessions: dict[str, float] = request.app.state.admin_sessions
     _prune_admin_sessions(sessions)
@@ -700,8 +778,9 @@ async def event_history(request: Request):
 @app.websocket("/api/events")
 async def events_socket(websocket: WebSocket):
     headers = {k.lower(): v for k, v in websocket.headers.items()}
-    if not _has_valid_admin_credential(websocket.app, headers, websocket.cookies):
-        await websocket.close(code=1008)
+    auth_result = _check_admin_credential(websocket.app, headers, websocket.cookies, _client_ip(websocket))
+    if auth_result != "ok":
+        await websocket.close(code=1013 if auth_result == "rate_limited" else 1008)
         return
     if len(websocket.app.state.events.subscribers) >= MAX_WS_SUBSCRIBERS:
         await websocket.close(code=1013)

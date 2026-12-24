@@ -196,6 +196,108 @@ def test_non_loopback_host_requires_admin_token_on_startup(tmp_path, monkeypatch
             pass
 
 
+def test_admin_header_brute_force_throttled_and_isolated_per_ip(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    monkeypatch.setenv("LOCALCOLAB_ADMIN_TOKEN", "test-admin-secret-token-123456")
+
+    with TestClient(main_module.app, base_url="http://127.0.0.1", client=("192.168.1.50", 50000)) as attacker:
+        owner = TestClient(main_module.app, base_url="http://127.0.0.1", client=("192.168.1.10", 50000))
+
+        # Bare unauthenticated requests (no header credentials) return 401 and do not trigger lockout.
+        for _ in range(main_module.MAX_AUTH_FAILURES_PER_WINDOW + 3):
+            assert attacker.get("/api/state").status_code == 401
+
+        # Header brute-force attempts across Bearer and X-LocalColab-Admin-Token share the per-IP limit.
+        for i in range(main_module.MAX_AUTH_FAILURES_PER_WINDOW):
+            if i % 2 == 0:
+                resp = attacker.get("/api/state", headers={"Authorization": f"Bearer wrong-{i}"})
+            else:
+                resp = attacker.post(
+                    "/api/key/reveal",
+                    headers={"X-LocalColab-Request": "1", "X-LocalColab-Admin-Token": f"wrong-{i}"},
+                )
+            assert resp.status_code == 401
+
+        # Once over the limit, header checks and unlock return 429 (even if the valid token is later guessed).
+        assert attacker.get("/api/state", headers={"Authorization": "Bearer wrong-next"}).status_code == 429
+        assert attacker.post(
+            "/api/key/reveal",
+            headers={"X-LocalColab-Request": "1", "X-LocalColab-Admin-Token": "test-admin-secret-token-123456"},
+        ).status_code == 429
+        assert attacker.post(
+            "/api/ui/unlock",
+            json={"token": "test-admin-secret-token-123456"},
+            headers={"X-LocalColab-Request": "1"},
+        ).status_code == 429
+        with pytest.raises(Exception) as ws_exc:
+            with attacker.websocket_connect(
+                "/api/events",
+                headers={
+                    "Host": "127.0.0.1",
+                    "Origin": "http://127.0.0.1",
+                    "Authorization": "Bearer wrong-ws",
+                },
+            ):
+                pass
+        assert getattr(ws_exc.value, "code", None) == 1013
+
+        # A different client IP (owner) is unaffected and can authenticate normally.
+        assert owner.get(
+            "/api/state",
+            headers={"Authorization": "Bearer test-admin-secret-token-123456"},
+        ).status_code == 200
+        assert owner.post(
+            "/api/key/reveal",
+            headers={"X-LocalColab-Request": "1", "X-LocalColab-Admin-Token": "test-admin-secret-token-123456"},
+        ).status_code == 200
+        unlock = owner.post(
+            "/api/ui/unlock",
+            json={"token": "test-admin-secret-token-123456"},
+            headers={"X-LocalColab-Request": "1"},
+        )
+        assert unlock.status_code == 200
+        assert owner.get("/api/state").status_code == 200
+
+
+def test_admin_csrf_header_and_ws_failures_share_rate_limit(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    monkeypatch.setenv("LOCALCOLAB_ADMIN_TOKEN", "test-admin-secret-token-123456")
+
+    with TestClient(main_module.app, base_url="http://127.0.0.1", client=("192.168.1.77", 50000)) as attacker:
+        half = main_module.MAX_AUTH_FAILURES_PER_WINDOW // 2
+        for i in range(half):
+            resp = attacker.post("/api/ui/logout", headers={"Authorization": f"Bearer bad-logout-{i}"})
+            assert resp.status_code == 403
+        for i in range(main_module.MAX_AUTH_FAILURES_PER_WINDOW - half):
+            with pytest.raises(Exception) as ws_exc:
+                with attacker.websocket_connect(
+                    "/api/events",
+                    headers={
+                        "Host": "127.0.0.1",
+                        "Origin": "http://127.0.0.1",
+                        "Authorization": f"Bearer bad-ws-{i}",
+                    },
+                ):
+                    pass
+            assert getattr(ws_exc.value, "code", None) == 1008
+
+        assert attacker.post(
+            "/api/ui/logout",
+            headers={"Authorization": "Bearer test-admin-secret-token-123456"},
+        ).status_code == 429
+        assert attacker.get(
+            "/api/state",
+            headers={"Authorization": "Bearer test-admin-secret-token-123456"},
+        ).status_code == 429
+        assert attacker.post(
+            "/api/ui/unlock",
+            json={"token": "test-admin-secret-token-123456"},
+            headers={"X-LocalColab-Request": "1"},
+        ).status_code == 429
+
+
 def test_openai_streaming_body_limit_blocks_chunked_overflow(client, monkeypatch):
     from types import SimpleNamespace
     c, store = client

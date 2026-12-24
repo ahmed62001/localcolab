@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>LocalColab — Your local OpenAI-compatible endpoint</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=2.1.1">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.1.2">
 </head>
 <body>
   <div class="app-shell">
@@ -26,7 +26,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="privacy-card"><span class="privacy-dot"></span><div><b data-i18n="localOnly">Local access only</b><small data-i18n="privateTunnel">Private SSH · No public tunnel</small></div></div>
-        <div class="sidebar-foot">v2.1.1 <span>·</span> MIT</div>
+        <div class="sidebar-foot">v2.1.2 <span>·</span> MIT</div>
       </div>
     </aside>
 
@@ -101,7 +101,7 @@
               <div class="preset-grid">
                 <button type="button" class="preset-card active" data-preset="agent" aria-pressed="true">
                   <span class="preset-card-head"><b data-i18n="presetAgent">Agent / coding</b><span class="preset-state-pill" data-i18n="presetSelected">Selected</span></span>
-                  <small data-i18n="presetAgentDesc">Dynamic context · 1 slot preferred · prompt cache on</small>
+                  <small data-i18n="presetAgentDesc">Dynamic context · up to 2 slots, largest context per request · prompt cache on</small>
                 </button>
                 <button type="button" class="preset-card" data-preset="chat" aria-pressed="false">
                   <span class="preset-card-head"><b data-i18n="presetChat">Chat</b><span class="preset-state-pill" data-i18n="presetSelected">Selected</span></span>
@@ -174,7 +174,7 @@ client = OpenAI(
         </div>
       </section>
 
-      <footer class="footer"><span>LocalColab <span>·</span> v2.1.1</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
+      <footer class="footer"><span>LocalColab <span>·</span> v2.1.2</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
     </main>
   </div>
   <div class="unlock-overlay" id="admin-unlock" hidden role="dialog" aria-modal="true" aria-labelledby="unlock-title">
@@ -189,6 +189,6 @@ client = OpenAI(
     </form>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="/assets/app.js?v=2.1.1" defer></script>
+  <script src="/assets/app.js?v=2.1.2" defer></script>
 </body>
 </html>

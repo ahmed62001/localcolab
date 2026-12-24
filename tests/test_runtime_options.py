@@ -100,9 +100,10 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
     auto_fn = _load({"context_size": "AUTO", "parallel_requests": "AUTO"})
     auto_parallel, auto_ctx, _ = auto_fn(model_file, 24.0, 22.0)
     # Non-GGUF tiny fixture falls back to conservative 32 KB/token estimate -> large context on 24 GB
+    # Default Agent preset caps AUTO parallel at 2 slots (131072 per slot).
     assert auto_ctx == 262144
-    assert auto_parallel == 4
-    assert auto_ctx // auto_parallel >= 65536
+    assert auto_parallel == 2
+    assert auto_ctx // auto_parallel == 131072
 
     # T4 (15 GB) with ~5.5 GB non-GGUF file: conservative q8_0 68 KB/token fallback
     # budget = 15.0 - 5.5 - 0.75 - 0.75 = 8.0 GiB -> ~123361 raw -> 98304 tokens x 1 slot
@@ -115,11 +116,11 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
     assert t4_ctx == 98304
     assert t4_ctx // t4_parallel >= 32768
 
-    # L4 (24 GB) with ~5.5 GB model: scales up vs T4 and keeps >= 65536 per slot
+    # L4 (24 GB) with ~5.5 GB model: scales up vs T4; default Agent preset caps AUTO parallel at 2 slots
     l4_parallel, l4_ctx, _ = auto_fn(t4_model, 24.0, 22.0)
     assert l4_ctx == 262144
-    assert l4_parallel == 4
-    assert l4_ctx // l4_parallel >= 65536
+    assert l4_parallel == 2
+    assert l4_ctx // l4_parallel == 131072
 
     # Manual 32k + AUTO parallel: must use parallel 1 so per-slot stays 32768
     manual_32k_auto_p = _load({"context_size": "32k", "parallel_requests": "AUTO"})

@@ -205,15 +205,15 @@ def test_qwen35_9b_on_t4_exceeds_38103_tokens(tmp_path):
         total_size_bytes=size_bytes,
     )
     hyb = ns["choose_runtime_details"](hyb_model, 15.0, 14.5)
-    # Budget = 7.82 GiB / 17 KB = ~482348 raw tokens -> capped at native 262144 -> 4 slots x 65536
+    # Budget = 7.82 GiB / 17 KB = ~482348 raw tokens -> capped at native 262144 -> Agent preset caps at 2 slots x 131072
     assert hyb["sizing_source"] == "gguf_metadata"
     assert hyb["kv_cache_type"] == "q8_0"
     assert hyb["kv_bytes_per_token"] == 17408.0
     assert hyb["context"] == 262144
-    assert hyb["parallel"] == 4
-    assert hyb["per_slot_context"] == 65536
+    assert hyb["parallel"] == 2
+    assert hyb["per_slot_context"] == 131072
     assert hyb["per_slot_context"] > 38103
-    assert "Context 65536 x 4 slots" in hyb["sizing_summary"]
+    assert "Context 131072 x 2 slots" in hyb["sizing_summary"]
 
 
 def test_sizing_math_small_large_l4_native_cap_and_rounding(tmp_path):

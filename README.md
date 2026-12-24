@@ -86,7 +86,7 @@ Copy `.env.example` to `.env` and adjust only when necessary.
 |---|---|---|
 | `LOCALCOLAB_BIND_IP` | `127.0.0.1` | Host interface used by Docker port publishing. Keep loopback for local-only access. |
 | `LOCALCOLAB_PORT` | `8765` | Host UI/API port. |
-| `IDLE_WARNING_MINUTES` | `20` | Show an idle warning after this many minutes without requests. No automatic shutdown occurs. |
+| `IDLE_WARNING_MINUTES` | `20` | Show an idle warning after this many minutes without requests. Optional idle auto-stop can be enabled in Settings (off by default). |
 | `LOCALCOLAB_ALLOWED_HOSTS` | `127.0.0.1,localhost,::1` | Exact Host names accepted by the local app. Keep loopback-only by default. |
 | `LOCALCOLAB_ADMIN_TOKEN` | _(empty)_ | Optional admin token protecting management routes. Required (16+ characters) when allowed hosts include non-loopback names. |
 
@@ -96,13 +96,15 @@ Changing `LOCALCOLAB_BIND_IP` to a non-loopback address is an explicit exposure 
 
 - One GGUF model per Colab session.
 - No model cache between sessions; the model downloads onto the Colab VM each time.
-- The `llama.cpp` build acquisition order is: verified local per-arch cache → pinned GitHub release for T4 (`sm75`) / L4 (`sm89`) with exact size + SHA-256 verification → optional verified Google Drive copy (when enabled) → pinned-commit source build inside Colab for A100/G4/H100 with live cmake progress. A verification mismatch is always a clear error, never a silent fallback.
+- The `llama.cpp` build acquisition order is: verified local per-arch cache → pinned GitHub release for T4 (`sm75`) / L4 (`sm89`) with exact size + SHA-256 verification → optional Google Drive copy (when enabled) → pinned-commit source build inside Colab for A100/G4/H100 with live cmake progress. A verification mismatch is always a clear error, never a silent fallback.
 - GPU selection supports `AUTO` (T4 then L4), `T4`, or `L4`; context supports `AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` (*not recommended*); parallel requests supports `AUTO`, `1`, `2`, or `4`. `AUTO` concurrency targets four parallel requests and reduces to two or one before lowering context. G4/A100/H100 remain behind the explicit `gpu_tier_attempts_explicit` opt-in only.
-- Idle warnings are informational only. LocalColab never automatically shuts down a session.
+- Idle warnings are informational by default; optional idle auto-stop can be enabled in Settings (off by default) with a visible countdown before cleanly stopping the session.
 - The v1 Hugging Face picker supports public repositories and one GGUF file. Gated/private repositories are not supported.
 - This project does not offer public hosting, multi-user access, billing or access sharing.
 
-## Security notes
+## Security
+
+LocalColab goes through repeated adversarial security audits prior to releases, with security hardening applied across authentication, secret handling, network exposure, input validation, and supply-chain verification. The application is designed to run locally with a private SSH tunnel and a locally generated API key.
 
 - No Cloudflare Tunnel, ngrok, public reverse proxy or other public tunnel is included.
 - Docker publishes only `127.0.0.1:8765` by default. The SSH forward binds to the container loopback and is not published as a Docker port.
@@ -144,7 +146,7 @@ See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the test repo
 - The automatic GPU order and VRAM/context rules are heuristics; actual model fit depends on architecture, quantization, KV-cache settings and runtime libraries.
 - Streaming token counts are estimates when the upstream server does not return usage data.
 - Optional Drive upload uses Colab's Drive mount flow; it depends on the interactive authorization behavior exposed by the Colab runtime.
-- No automatic session shutdown is implemented, including after idle warnings.
+- Idle auto-stop is opt-in and off by default; unless enabled in Settings, idle warnings do not stop the session automatically.
 
 ## License
 

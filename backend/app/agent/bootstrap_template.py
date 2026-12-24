@@ -412,18 +412,46 @@ def build_server(gpu_name):
     return _build_from_pinned_commit(llama_cpp_ref, gpu_name)
 
 
+AUTO_QUANT_PREFERENCE = (
+    "Q4_K_M",
+    "Q5_K_M",
+    "Q4_K_S",
+    "Q5_K_S",
+    "IQ4_NL",
+    "IQ4_XS",
+    "Q4_0",
+    "Q5_0",
+    "Q6_K",
+    "Q6_0",
+    "Q8_0",
+    "Q8_K",
+    "Q3_K_M",
+    "Q3_K_S",
+    "Q2_K",
+    "IQ2",
+)
+_BALANCED_QUANTS = frozenset({"Q4_K_M", "Q5_K_M", "Q4_K_S", "Q5_K_S", "IQ4_NL", "IQ4_XS", "Q4_0", "Q5_0"})
+_LARGE_QUANTS = frozenset({"Q6_K", "Q6_0", "Q8_0", "Q8_K"})
+
+
+def _detect_quant_label(filename):
+    upper = (filename or "").upper()
+    for quant in AUTO_QUANT_PREFERENCE:
+        if quant in upper:
+            return quant
+    return None
+
+
 def choose_gguf_file(repo_id, free_vram):
     import warnings
     os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
     warnings.filterwarnings("ignore", message=".*HF_TOKEN.*")
     from huggingface_hub import HfApi
-    emit("selecting_quant", "Selecting the largest compatible GGUF quantization for the allocated GPU.", 68)
+    emit("selecting_quant", "Selecting a balanced compatible GGUF quantization for the allocated GPU.", 68)
     info = HfApi().model_info(repo_id=repo_id, files_metadata=True)
     candidates = []
-    quant_rank = (("Q8_0", 90), ("Q8_K", 89), ("Q6_K", 80), ("Q6_0", 79),
-                  ("Q5_K_M", 75), ("Q5_K_S", 73), ("Q5_0", 72),
-                  ("Q4_K_M", 65), ("Q4_K_S", 63), ("Q4_0", 60), ("IQ4_XS", 58),
-                  ("Q3_K_M", 50), ("Q3_K_S", 48), ("Q2_K", 35), ("IQ2", 30))
+    pref_index = {quant: idx for idx, quant in enumerate(AUTO_QUANT_PREFERENCE)}
+    unknown_idx = len(AUTO_QUANT_PREFERENCE)
     for sibling in getattr(info, "siblings", []) or []:
         filename = getattr(sibling, "rfilename", "")
         if not filename.lower().endswith(".gguf") or _SHARDED_RE.search(filename):
@@ -436,17 +464,31 @@ def choose_gguf_file(repo_id, free_vram):
         size = getattr(sibling, "size", None) or (getattr(lfs, "size", None) if lfs else None)
         if not size:
             continue
-        upper = filename.upper()
-        rank = next((score for quant, score in quant_rank if quant in upper), 10)
-        candidates.append((filename, int(size), rank))
+        quant = _detect_quant_label(filename)
+        rank = pref_index.get(quant, unknown_idx)
+        candidates.append((filename, int(size), rank, quant))
     if not candidates:
         raise RuntimeError("No single-file GGUF model with size metadata was found in this repository.")
     budget_gb = max(0.5, free_vram - 2.0) * 0.82
     fitting = [item for item in candidates if item[1] / (1024 ** 3) <= budget_gb]
-    pool = fitting or candidates
-    # Prefer the highest precision quant that fits, then the largest file at that precision.
-    selected = max(pool, key=lambda item: (item[2], item[1])) if fitting else min(pool, key=lambda item: item[1])
-    emit("selecting_quant", f"Selected {selected[0]} ({selected[1] / (1024 ** 3):.2f} GB).", 70)
+    if fitting:
+        # Prefer balanced Q4_K_M (then Q5_K_M/Q4_K_S class); only fall back to larger quants if none exist.
+        selected = min(fitting, key=lambda item: (item[2], item[1]))
+        quant = selected[3]
+        if quant == "Q4_K_M":
+            reason = "preferred balanced default Q4_K_M fits VRAM budget"
+        elif quant in _BALANCED_QUANTS:
+            reason = f"Q4_K_M unavailable or exceeds VRAM budget; selected balanced {quant}"
+        elif quant in _LARGE_QUANTS:
+            reason = f"no balanced 4/5-bit quant fits VRAM budget; fell back to larger {quant}"
+        elif quant is not None:
+            reason = f"balanced quants unavailable or exceed VRAM budget; selected {quant}"
+        else:
+            reason = "no standard quant label found; selected smallest compatible GGUF"
+    else:
+        selected = min(candidates, key=lambda item: item[1])
+        reason = f"all GGUF files exceed {budget_gb:.2f} GB VRAM budget; selected smallest available file"
+    emit("selecting_quant", f"Selected {selected[0]} ({selected[1] / (1024 ** 3):.2f} GB) — {reason}.", 70)
     return selected[0]
 
 
@@ -670,6 +712,8 @@ UBATCH_SIZE = 1024                # --ubatch-size for prompt prefill throughput
 CONTEXT_STEPS = (32768, 49152, 65536, 98304, 131072, 196608, 262144)
 ALL_CONTEXT_STEPS = (8192, 16384, 24576) + CONTEXT_STEPS
 AGENT_COMFORT_FLOOR = 65536
+AGENT_MAX_AUTO_PARALLEL = 2
+DEFAULT_MAX_AUTO_PARALLEL = 4
 MIN_PER_SLOT_CONTEXT = 32768
 MAX_OOM_RETRIES = 4
 
@@ -1020,11 +1064,23 @@ def round_down_context(raw_tokens, native_context=None):
     return floor
 
 
-def select_auto_parallel(total_context):
-    """Prefer 1 slot with the largest context; scale parallel only while per-slot >= 65536."""
-    if total_context >= 4 * AGENT_COMFORT_FLOOR:
+def _max_auto_parallel_for_preset(usage_preset):
+    preset = str(usage_preset or "").strip().lower()
+    if preset == "agent":
+        return AGENT_MAX_AUTO_PARALLEL
+    return DEFAULT_MAX_AUTO_PARALLEL
+
+
+def select_auto_parallel(total_context, usage_preset=None, max_parallel=None):
+    """Prefer 1 slot with the largest context; scale parallel only while per-slot >= 65536.
+
+    Agent preset caps auto-parallel at 2 slots (e.g. 131072 x 2 at 262144 total);
+    Chat / uncapped presets can scale up to 4 slots.
+    """
+    cap = int(max_parallel) if max_parallel is not None else _max_auto_parallel_for_preset(usage_preset)
+    if cap >= 4 and total_context >= 4 * AGENT_COMFORT_FLOOR:
         return 4
-    if total_context >= 2 * AGENT_COMFORT_FLOOR:
+    if cap >= 2 and total_context >= 2 * AGENT_COMFORT_FLOOR:
         return 2
     return 1
 
@@ -1073,9 +1129,14 @@ def choose_runtime_details(model_path, total_vram, free_vram, config=None,
     manual_context = raw_context in CONTEXT_SIZE_MAP
     context = CONTEXT_SIZE_MAP[raw_context] if manual_context else auto_context
 
+    usage_preset = str(cfg.get("usage_preset", "agent") or "agent").strip().lower()
     raw_parallel = str(cfg.get("parallel_requests", "AUTO") or "AUTO")
     manual_parallel = raw_parallel in ("1", "2", "4")
-    parallel = int(raw_parallel) if manual_parallel else select_auto_parallel(context)
+    parallel = (
+        int(raw_parallel)
+        if manual_parallel
+        else select_auto_parallel(context, usage_preset=usage_preset)
+    )
 
     sizing_summary = format_sizing_summary(
         context, parallel, model_gb, kv_bytes, float(total_vram),
@@ -1181,10 +1242,38 @@ def _next_lower_context(current_context):
     return lower
 
 
+SERVER_HEALTH_HEARTBEAT_INTERVAL = 8.0   # <=10s heartbeat (with 2s poll/urlopen margin) to prevent exec silence timeout
+SERVER_HEALTH_TIMEOUT_SECONDS = 360.0    # 6 min bounded wall-clock deadline per server start attempt
+
+
+def _read_server_log_slice(log_offset=0, max_bytes=8192):
+    try:
+        if not SERVER_LOG.exists():
+            return ""
+        size = SERVER_LOG.stat().st_size
+        start = max(int(log_offset), size - int(max_bytes))
+        with SERVER_LOG.open("rb") as fh:
+            fh.seek(start)
+            return fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _read_last_server_log_line(log_offset=0, max_len=160):
+    text = _read_server_log_slice(log_offset=log_offset)
+    for line in reversed(text.splitlines()):
+        cleaned = line.strip()
+        if cleaned:
+            return cleaned[:max_len]
+    return ""
+
+
 def start_llama_server(binary, model_path, initial_context, initial_parallel,
                        auto_parallel=True, max_oom_retries=MAX_OOM_RETRIES,
                        poll_interval=2.0, max_polls=180, tuning=None,
-                       auto_context_recompute=None):
+                       auto_context_recompute=None,
+                       heartbeat_interval=SERVER_HEALTH_HEARTBEAT_INTERVAL,
+                       health_timeout=SERVER_HEALTH_TIMEOUT_SECONDS):
     context = int(initial_context)
     parallel = int(initial_parallel)
     active_tuning = tuning if tuning is not None else select_server_tuning("", 15.0)
@@ -1206,6 +1295,8 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
             command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
             start_new_session=True, close_fds=True,
         )
+        start_time = time.monotonic()
+        last_heartbeat = start_time
         exited = False
         for _ in range(max_polls):
             if server.poll() is not None:
@@ -1217,6 +1308,17 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
                         return server, context, parallel, oom_retries
             except Exception:
                 pass
+            now = time.monotonic()
+            elapsed = now - start_time
+            if health_timeout is not None and elapsed >= health_timeout:
+                break
+            if heartbeat_interval and heartbeat_interval > 0 and (now - last_heartbeat) >= heartbeat_interval:
+                last_heartbeat = now
+                last_line = _read_last_server_log_line(log_offset=log_offset)
+                msg = f"Waiting for llama-server to become ready ({int(elapsed)}s elapsed)"
+                if last_line:
+                    msg += f" — {last_line}"
+                emit("starting_server", msg, 89)
             time.sleep(poll_interval)
         if exited:
             attempt_log = ""
@@ -1251,7 +1353,9 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
                     context = next_ctx
                     oom_retries += 1
                     if auto_parallel:
-                        parallel = select_auto_parallel(context)
+                        parallel = select_auto_parallel(
+                            context, usage_preset=CONFIG.get("usage_preset", "agent"),
+                        )
                     emit(
                         "starting_server",
                         f"llama-server hit OOM at context {prev_ctx}; stepping down to "
@@ -1262,7 +1366,21 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
             if tail:
                 raise RuntimeError(f"llama-server exited during startup: {tail}")
             raise RuntimeError("llama-server exited during startup; inspect the remote server log.")
-        raise RuntimeError("llama-server did not become healthy before the startup timeout.")
+        elapsed = int(time.monotonic() - start_time)
+        tail = _read_server_log_slice(log_offset=log_offset)[-1000:].strip()
+        try:
+            if server.poll() is None:
+                server.terminate()
+        except Exception:
+            pass
+        if tail:
+            raise RuntimeError(
+                f"llama-server did not become healthy before the startup timeout ({elapsed}s elapsed). "
+                f"Last server log lines:\n{tail}"
+            )
+        raise RuntimeError(
+            f"llama-server did not become healthy before the startup timeout ({elapsed}s elapsed)."
+        )
 
 
 def main():

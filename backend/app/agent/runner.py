@@ -27,6 +27,7 @@ class AgentScriptBuilder:
         pinned_release: dict[str, Any] | None = None,
         use_cached_fallback: bool = False,
         prompt_caching: bool = True,
+        usage_preset: str = "agent",
     ) -> Path:
         template = Path(__file__).with_name("bootstrap_template.py").read_text("utf-8")
         llama_cpp_ref = os.getenv("LOCALCOLAB_LLAMA_CPP_REF", "").strip() or DEFAULT_LLAMA_CPP_REF
@@ -53,6 +54,7 @@ class AgentScriptBuilder:
             "context_size": str(context_size or "AUTO"),
             "parallel_requests": str(parallel_requests or "AUTO"),
             "prompt_caching": bool(prompt_caching),
+            "usage_preset": str(usage_preset or "agent"),
         }
         # JSON is encoded as one Python string literal; model identifiers never enter a shell.
         encoded = repr(json.dumps(config, ensure_ascii=True))

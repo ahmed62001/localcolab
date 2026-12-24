@@ -34,6 +34,10 @@ REMOTE_STATUS_FAILURE_THRESHOLD = 3
 TUNNEL_RECONNECT_MAX_ATTEMPTS = 5
 TUNNEL_RECONNECT_BACKOFF_SECONDS: tuple[float, ...] = (2.0, 4.0, 8.0, 15.0)
 IDLE_AUTO_STOP_COUNTDOWN_SECONDS = 120.0
+# colab exec --timeout (kernel silence timeout) for the bootstrap/server-start phase only.
+# Default colab-cli silence timeout is 30s; 180s gives >18x headroom over the 8s server-start
+# heartbeat while still failing boundedly if the remote kernel genuinely wedges.
+BOOTSTRAP_EXEC_SILENCE_TIMEOUT_SECONDS = 180
 
 
 class SessionError(RuntimeError):
@@ -516,6 +520,7 @@ class SessionManager:
             context_size = str(self.store.get("settings", "context_size", default="AUTO") or "AUTO")
             parallel_requests = str(self.store.get("settings", "parallel_requests", default="AUTO") or "AUTO")
             prompt_caching = bool(self.store.get("settings", "prompt_caching", default=True))
+            usage_preset = str(self.store.get("settings", "usage_preset", default="agent") or "agent")
             script = AgentScriptBuilder().build(
                 repo_id, filename,
                 upload_build_to_drive,
@@ -526,6 +531,7 @@ class SessionManager:
                 pinned_release=pinned_release,
                 use_cached_fallback=False,
                 prompt_caching=prompt_caching,
+                usage_preset=usage_preset,
             )
             if pinned_release is not None:
                 await self.emit(
@@ -534,8 +540,11 @@ class SessionManager:
                     15,
                     step_progress=0,
                 )
-            result = await self.cli.run("exec", "-s", session_name, "-f", str(script),
-                                        timeout=7200, on_line=self._cli_line)
+            result = await self.cli.run(
+                "exec", "-s", session_name, "-f", str(script),
+                "--timeout", str(BOOTSTRAP_EXEC_SILENCE_TIMEOUT_SECONDS),
+                timeout=7200, on_line=self._cli_line,
+            )
             if not result.ok:
                 if pinned_release is not None and self._is_pinned_download_failure(result):
                     fallback_arch = self._build_download_failed_arch or target_arch
@@ -580,9 +589,11 @@ class SessionManager:
                             pinned_release=pinned_release,
                             use_cached_fallback=True,
                             prompt_caching=prompt_caching,
+                            usage_preset=usage_preset,
                         )
                         result = await self.cli.run(
                             "exec", "-s", session_name, "-f", str(fallback_script),
+                            "--timeout", str(BOOTSTRAP_EXEC_SILENCE_TIMEOUT_SECONDS),
                             timeout=7200, on_line=self._cli_line,
                         )
                         if not result.ok:
