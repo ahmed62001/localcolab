@@ -284,6 +284,25 @@ def test_ux_improvements_presets_recs_metrics_idle_i18n_theme_in_chromium():
             await asyncio.sleep(1.0)
 
             initial = await eval_js("""(() => {
+                const dashMetrics = {
+                    speed: document.getElementById('stat-speed').textContent,
+                    promptCache: document.getElementById('stat-prompt-cache').textContent,
+                    cachedTotal: document.getElementById('stat-cached-total').textContent,
+                    elapsed: document.getElementById('detail-elapsed').textContent,
+                    cost: document.getElementById('detail-cost-estimate').textContent,
+                    costNote: document.getElementById('detail-cost-note').textContent,
+                };
+                const countdown = {
+                    hidden: document.getElementById('idle-warning').hidden,
+                    pillHidden: document.getElementById('idle-countdown-pill').hidden,
+                    pillText: document.getElementById('idle-countdown-pill').textContent,
+                    title: document.getElementById('idle-warning-title').textContent,
+                };
+                const themeBtnText = document.getElementById('theme-toggle').textContent;
+                const themeSwitchOn = document.getElementById('theme-toggle-switch').classList.contains('is-on');
+                const langBtnText = document.getElementById('lang-toggle').textContent;
+                const enSegActive = document.querySelector('#lang-toggle [data-lang-seg="en"]').classList.contains('is-active');
+                document.querySelector('.nav-item[data-tab="model"]').click();
                 const overlaps = (a, b) => !(a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1);
                 const recCards = Array.from(document.querySelectorAll('.rec-card'));
                 const recRects = recCards.map(el => el.getBoundingClientRect());
@@ -326,22 +345,12 @@ def test_ux_improvements_presets_recs_metrics_idle_i18n_theme_in_chromium():
                     pcRowHeight: pcRow.getBoundingClientRect().height,
                     pcStateText: pcState.textContent,
                     optHeights,
-                    themeBtnText: document.getElementById('theme-toggle').textContent,
-                    langBtnText: document.getElementById('lang-toggle').textContent,
-                    metrics: {
-                        speed: document.getElementById('stat-speed').textContent,
-                        promptCache: document.getElementById('stat-prompt-cache').textContent,
-                        cachedTotal: document.getElementById('stat-cached-total').textContent,
-                        elapsed: document.getElementById('detail-elapsed').textContent,
-                        cost: document.getElementById('detail-cost-estimate').textContent,
-                        costNote: document.getElementById('detail-cost-note').textContent,
-                    },
-                    countdown: {
-                        hidden: document.getElementById('idle-warning').hidden,
-                        pillHidden: document.getElementById('idle-countdown-pill').hidden,
-                        pillText: document.getElementById('idle-countdown-pill').textContent,
-                        title: document.getElementById('idle-warning-title').textContent,
-                    },
+                    themeBtnText,
+                    themeSwitchOn,
+                    langBtnText,
+                    enSegActive,
+                    metrics: dashMetrics,
+                    countdown,
                 };
             })()""")
 
@@ -366,7 +375,8 @@ def test_ux_improvements_presets_recs_metrics_idle_i18n_theme_in_chromium():
             assert 16 <= initial["pcToggleRect"]["height"] <= 28
             assert 30 <= initial["pcRowHeight"] <= 90
             assert initial["pcStateText"] == "On"
-            assert "Light" in initial["themeBtnText"] and "العربية" in initial["langBtnText"]
+            assert "Dark" in initial["themeBtnText"] and initial["themeSwitchOn"] is True
+            assert "EN" in initial["langBtnText"] and "عربي" in initial["langBtnText"] and initial["enSegActive"] is True
 
             assert initial["metrics"]["speed"] == "26.4"
             assert "10,000" in initial["metrics"]["promptCache"] and "9,000" in initial["metrics"]["promptCache"] and "90%" in initial["metrics"]["promptCache"]
@@ -461,17 +471,20 @@ def test_ux_improvements_presets_recs_metrics_idle_i18n_theme_in_chromium():
                 const recs = Array.from(document.querySelectorAll('.rec-card')).map(e => e.getBoundingClientRect());
                 const presets = Array.from(document.querySelectorAll('.preset-card')).map(e => e.getBoundingClientRect());
                 const opts = Array.from(document.querySelectorAll('.option-row')).map(e => e.getBoundingClientRect());
-                const bannerBody = document.querySelector('.idle-banner-body').getBoundingClientRect();
-                const bannerPill = document.getElementById('idle-countdown-pill').getBoundingClientRect();
                 let optOverlap = false;
                 for (let i = 0; i < opts.length - 1; i++) {
                     if (overlaps(opts[i], opts[i + 1])) optOverlap = true;
                 }
+                document.querySelector('.nav-item[data-tab="dashboard"]').click();
+                const bannerBody = document.querySelector('.idle-banner-body').getBoundingClientRect();
+                const bannerPill = document.getElementById('idle-countdown-pill').getBoundingClientRect();
                 return {
                     dir: document.documentElement.dir,
                     theme: document.documentElement.dataset.theme,
                     themeBtnText: document.getElementById('theme-toggle').textContent,
+                    themeSwitchOn: document.getElementById('theme-toggle-switch').classList.contains('is-on'),
                     langBtnText: document.getElementById('lang-toggle').textContent,
+                    arSegActive: document.querySelector('#lang-toggle [data-lang-seg="ar"]').classList.contains('is-active'),
                     arPreset: document.querySelector('[data-preset="agent"] b').textContent,
                     arCostLabel: document.querySelector('[data-i18n="estComputeUnits"]').textContent,
                     arIdleTitle: document.getElementById('idle-warning-title').textContent,
@@ -487,7 +500,8 @@ def test_ux_improvements_presets_recs_metrics_idle_i18n_theme_in_chromium():
 
             assert rtl_light["dir"] == "rtl"
             assert rtl_light["theme"] == "light"
-            assert "داكن" in rtl_light["themeBtnText"] and "EN" in rtl_light["langBtnText"]
+            assert "فاتح" in rtl_light["themeBtnText"] and rtl_light["themeSwitchOn"] is False
+            assert "EN" in rtl_light["langBtnText"] and "عربي" in rtl_light["langBtnText"] and rtl_light["arSegActive"] is True
             assert "وكيل" in rtl_light["arPreset"]
             assert "وحدات" in rtl_light["arCostLabel"]
             assert "عدّ تنازلي" in rtl_light["arIdleTitle"]

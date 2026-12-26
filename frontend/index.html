@@ -5,176 +5,998 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>LocalColab — Your local OpenAI-compatible endpoint</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=2.1.2">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.2.0">
 </head>
 <body>
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-logo" viewBox="0 0 40 40"><path d="M5 6.5 16.5 3v21.5L5 30z" fill="currentColor" fill-opacity=".95"/><path d="M5 30 16.5 24.5h17.5V36H13a8 8 0 0 1-8-6z" fill="currentColor" fill-opacity=".68"/><path d="M28.5 3.5l1.6 4.4 4.4 1.6-4.4 1.6-1.6 4.4-1.6-4.4-4.4-1.6 4.4-1.6z" fill="currentColor"/><path d="M35.5 17.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" fill-opacity=".9"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 15h10"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.5a1 1 0 0 0 .9 1.5h12.8a1 1 0 0 0 .9-1.5l-5.1-10.1a2 2 0 0 1-.2-.9V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.8 2.2a2 2 0 0 0-1.6 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.6 0l8.6-3.9a1 1 0 0 0 0-1.8z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8M16 13H8M16 17H8"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.5 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 10 3 2.5L7 15"/><path d="M13 15h4"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 14h18"/><circle cx="7" cy="16.5" r="1"/></symbol>
+    <symbol id="i-context" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M8 12h8"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M3 6h18M7 12h10M10 18h4"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 3 14h8l-1 8 10-12h-8z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+    <symbol id="i-bars" viewBox="0 0 24 24"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="m19 16 .9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.7-10-8.7z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2.5"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
+  </svg>
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="#page-dashboard" aria-label="LocalColab home">
-        <span class="brand-mark">LC</span>
-        <span><b>LocalColab</b><small>LOCAL GPU BRIDGE</small></span>
+      <a class="brand" href="#dashboard" data-tab="dashboard" aria-label="LocalColab home">
+        <span class="brand-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#i-logo"/></svg></span>
+        <span class="brand-text"><span class="brand-wordmark"><span>Local</span><span class="brand-accent">Colab</span></span><small class="brand-tagline" data-i18n="brandTagline">Run AI locally on Colab GPU</small></span>
       </a>
-      <div class="sidebar-label" data-i18n="workspace">WORKSPACE</div>
       <nav class="nav-list" aria-label="Primary navigation">
-        <button class="nav-item active" data-tab="dashboard"><span class="nav-icon">◫</span><span data-i18n="dashboard">Dashboard</span></button>
-        <button class="nav-item" data-tab="auth"><span class="nav-icon">G</span><span data-i18n="authTab">Authentication</span></button>
-        <button class="nav-item" data-tab="model"><span class="nav-icon">◈</span><span data-i18n="model">Model & session</span></button>
-        <button class="nav-item" data-tab="connection"><span class="nav-icon">⌁</span><span data-i18n="connection">Connection</span></button>
-        <button class="nav-item" data-tab="history"><span class="nav-icon">◷</span><span data-i18n="historyTab">History</span></button>
-        <button class="nav-item" data-tab="notifications"><span class="nav-icon">◔</span><span data-i18n="notificationsTab">Notifications</span><span class="notif-badge" id="notif-badge" hidden>0</span></button>
-        <button class="nav-item" data-tab="settings"><span class="nav-icon">⚙</span><span data-i18n="settings">Settings</span></button>
+        <button class="nav-item active" type="button" data-tab="dashboard" aria-current="page"><svg class="ico ico-grid-fill" aria-hidden="true"><use href="#i-grid"/></svg><span class="nav-label" data-i18n="dashboard">Dashboard</span></button>
+        <button class="nav-item" type="button" data-tab="model"><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg><span class="nav-label" data-i18n="navModel">Model</span></button>
+        <button class="nav-item" type="button" data-tab="session"><svg class="ico" aria-hidden="true"><use href="#i-window"/></svg><span class="nav-label" data-i18n="navSession">Session</span></button>
+        <button class="nav-item" type="button" data-tab="playground"><svg class="ico" aria-hidden="true"><use href="#i-flask"/></svg><span class="nav-label" data-i18n="navPlayground">Playground</span></button>
+        <button class="nav-item" type="button" data-tab="connection"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg><span class="nav-label" data-i18n="connection">Connection</span></button>
+        <button class="nav-item" type="button" data-tab="history"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg><span class="nav-label" data-i18n="historyTab">History</span></button>
+        <button class="nav-item" type="button" data-tab="settings"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg><span class="nav-label" data-i18n="settings">Settings</span></button>
       </nav>
       <div class="sidebar-bottom">
-        <div class="privacy-card"><span class="privacy-dot"></span><div><b data-i18n="localOnly">Local access only</b><small data-i18n="privateTunnel">Private SSH · No public tunnel</small></div></div>
-        <div class="sidebar-foot">v2.1.2 <span>·</span> MIT</div>
+        <div class="sidebar-section-label" data-i18n="gpuRuntime">GPU RUNTIME</div>
+        <div class="sidebar-runtime-card">
+          <span class="runtime-icon"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg></span>
+          <span class="runtime-meta"><b id="sidebar-gpu-name" data-i18n="noRuntime">No runtime</b><small id="sidebar-gpu-meta" data-i18n="noActiveSession">No active session</small></span>
+          <span class="status-pill status-idle" id="sidebar-runtime-pill" data-i18n="idleLabel">Idle</span>
+        </div>
+        <button type="button" class="sidebar-account-card" id="sidebar-auth-card" data-tab="auth">
+          <span class="account-top">
+            <span class="account-g"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></span>
+            <span class="account-meta"><b id="sidebar-auth-title" data-i18n="notSignedIn">Not signed in</b><small id="sidebar-auth-sub" data-i18n="signInColab">Sign in with Google</small></span>
+            <span class="account-dot" id="sidebar-auth-dot"></span>
+          </span>
+          <span class="account-foot"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg><span id="sidebar-auth-foot" data-i18n="localOnly">Local access only</span></span>
+        </button>
+        <a class="sidebar-docs-link" href="https://github.com/ahmed62001/localcolab" target="_blank" rel="noopener noreferrer"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg><span data-i18n="docsSupport">Docs &amp; Support</span><svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-external"/></svg></a>
       </div>
     </aside>
 
     <main class="main-area">
       <header class="topbar">
-        <div class="breadcrumbs"><span>LocalColab</span><i>/</i><b id="page-title">Dashboard</b></div>
+        <div class="topbar-heading"><h1 id="page-title">Dashboard</h1><p class="topbar-subtitle" id="page-subtitle">Run AI models locally on your Colab GPU.</p></div>
         <div class="top-actions">
-          <span class="top-status"><i id="header-status-dot"></i><span id="header-status" data-i18n="disconnected">Disconnected</span></span>
-          <button class="icon-btn topbar-btn" id="lang-toggle" type="button" title="Switch language">العربية</button>
-          <button class="icon-btn topbar-btn" id="theme-toggle" type="button" title="Switch theme">☼ Light</button>
+          <button class="topbar-theme-btn" id="theme-toggle" type="button" title="Switch theme"><svg class="ico" aria-hidden="true"><use id="theme-toggle-icon" href="#i-moon"/></svg><span id="theme-toggle-label">Dark</span><span class="mini-switch is-on" id="theme-toggle-switch" aria-hidden="true"></span></button>
+          <button class="topbar-lang-btn" id="lang-toggle" type="button" title="Switch language"><span class="lang-seg is-active" data-lang-seg="en">EN</span><span class="lang-sep" aria-hidden="true">|</span><span class="lang-seg" data-lang-seg="ar">عربي</span><svg class="ico ico-sm" aria-hidden="true"><use href="#i-globe"/></svg></button>
+          <button class="topbar-pill-btn" id="topbar-notifs" type="button" data-tab="notifications"><svg class="ico" aria-hidden="true"><use href="#i-bell"/></svg><span data-i18n="alertsLabel">Alerts</span><span class="notif-badge" id="notif-badge" hidden>0</span></button>
+          <button class="button button-primary topbar-cta" id="go-model" type="button"><svg class="ico ico-sm ico-fill" aria-hidden="true"><use href="#i-play"/></svg><span data-i18n="startSession">Start session</span></button>
         </div>
       </header>
 
       <section class="page active" id="page-dashboard">
-        <div class="page-heading">
-          <div><p class="eyebrow" data-i18n="overview">OVERVIEW</p><h1 data-i18n="dashTitle">Your inference workspace.</h1><p class="subheading" data-i18n="dashSubtitle">A private OpenAI-compatible endpoint, powered by a Colab GPU.</p></div>
-          <button class="button button-primary" id="go-model"><span>＋</span><span data-i18n="newSession">New session</span></button>
-        </div>
-        <div class="notice notice-amber" id="idle-warning" hidden><span>◷</span><div class="idle-banner-body"><b id="idle-warning-title" data-i18n="idleTitle">Session is idle</b><p id="idle-warning-text" data-i18n="idleText">There have been no recent requests. LocalColab will never stop your Colab session automatically.</p></div><span class="status-pill status-countdown" id="idle-countdown-pill" hidden></span></div>
+        <div class="notice notice-amber" id="idle-warning" hidden><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><div class="idle-banner-body"><b id="idle-warning-title" data-i18n="idleTitle">Session is idle</b><p id="idle-warning-text" data-i18n="idleText">There have been no recent requests. LocalColab will never stop your Colab session automatically.</p></div><span class="status-pill status-countdown" id="idle-countdown-pill" hidden></span></div>
         <div class="stats-grid">
-          <article class="stat-card"><div class="stat-label"><span data-i18n="sessionStatus">SESSION STATUS</span><span class="stat-icon">◉</span></div><div class="stat-value" id="stat-state">Idle</div><div class="stat-foot" id="stat-gpu">No GPU allocated</div></article>
-          <article class="stat-card"><div class="stat-label"><span data-i18n="gpuMemory">GPU MEMORY</span><span class="stat-icon">▥</span></div><div class="stat-value" id="stat-vram">—</div><div class="progress-track"><div class="progress-fill" id="vram-bar"></div></div><div class="stat-foot" id="stat-gpu-name">Waiting for a session</div></article>
-          <article class="stat-card"><div class="stat-label"><span data-i18n="generationSpeed">GENERATION SPEED</span><span class="stat-icon">↯</span></div><div class="stat-value"><span id="stat-speed">0</span><small>tok/s</small></div><div class="stat-foot" id="stat-prompt-cache" data-i18n="avgSpeed">Recent average</div></article>
-          <article class="stat-card"><div class="stat-label"><span data-i18n="requests">REQUESTS</span><span class="stat-icon">⇄</span></div><div class="stat-value" id="stat-requests">0</div><div class="stat-foot"><span id="stat-tokens">0</span> <span data-i18n="tokensProcessed">tokens processed</span><span id="stat-cached-total"></span></div></article>
+          <article class="stat-card">
+            <div class="stat-head"><span class="stat-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg></span><span class="stat-eyebrow">GPU</span></div>
+            <div class="stat-value"><span class="ltr-val" id="stat-gpu" data-i18n="noGpu">No GPU</span><span class="stat-unit ltr-val" id="stat-gpu-total"></span></div>
+            <div class="stat-row"><span class="ltr-val" id="stat-vram">VRAM —</span><b class="ltr-val" id="stat-vram-pct"></b></div>
+            <div class="progress-track"><div class="progress-fill" id="vram-bar"></div></div>
+            <div class="stat-foot"><i class="dot" id="stat-gpu-dot" aria-hidden="true"></i><span id="stat-gpu-name" data-i18n="waitingSession">Waiting for a session</span><span aria-hidden="true">·</span><span id="stat-state" data-i18n="ready">Ready</span></div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span class="stat-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></span><span class="stat-eyebrow" data-i18n="modelEyebrow">MODEL</span></div>
+            <div class="stat-value stat-value-model"><span class="ltr-val ellipsis" id="active-model" data-i18n="noModelRunning">No model running</span><code class="quant-pill" id="stat-model-quant" hidden></code></div>
+            <div class="stat-sub ltr-val ellipsis" id="stat-model-file" data-i18n="selectModelHint">Select a GGUF model to start</div>
+            <div class="stat-foot"><span id="stat-model-status" data-i18n="waitingSession">Waiting for a session</span></div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span class="stat-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg></span><span class="stat-eyebrow" data-i18n="contextLabel">CONTEXT</span></div>
+            <div class="stat-value"><span class="ltr-val" id="stat-context-val">—</span><span class="stat-unit" id="stat-context-slots"></span></div>
+            <div class="slot-bars" id="stat-slots-bars" aria-hidden="true"></div>
+            <div class="stat-sub ltr-val clamp-2" id="detail-context">—</div>
+            <div class="stat-foot"><span id="stat-context-meta" data-i18n="dynamicContextSizing">Dynamic context sizing</span></div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span class="stat-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-gauge"/></svg></span><span class="stat-eyebrow" data-i18n="speedEyebrow">SPEED</span></div>
+            <div class="stat-split"><div class="stat-value"><span class="ltr-val" id="stat-speed">0.0</span><span class="stat-unit ltr-val">tok/s</span></div><svg class="sparkline" id="speed-sparkline" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path id="speed-sparkline-line" d="M2 24 L98 24"/></svg></div>
+            <div class="stat-foot"><span id="stat-prompt-cache" data-i18n="avgSpeed">Avg. generation</span></div>
+          </article>
         </div>
-        <div class="content-grid dashboard-grid">
-          <article class="panel session-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="activeSession">ACTIVE SESSION</p><h2 id="active-model">No model running</h2></div><span class="status-pill status-idle" id="session-pill">● Idle</span></div><div class="session-details"><div><span data-i18n="gpu">GPU</span><b id="detail-gpu">—</b></div><div><span data-i18n="modelFile">MODEL FILE</span><b id="detail-file">—</b></div><div><span data-i18n="contextLabel">CONTEXT</span><b id="detail-context">—</b></div><div><span data-i18n="started">STARTED</span><b id="detail-started">—</b></div><div><span data-i18n="elapsedTime">ELAPSED</span><b id="detail-elapsed">—</b></div><div><span data-i18n="estComputeUnits">EST. COMPUTE UNITS</span><b id="detail-cost-estimate">—</b><small class="detail-note" id="detail-cost-note" data-i18n="costEstimateNote">Rough est. range · Colab does not report exact units</small></div></div><div class="session-actions"><button class="button button-secondary" id="quick-restart" disabled data-i18n="quickRestart">Quick restart</button><button class="button button-danger" id="stop-session" disabled data-i18n="stopSession">Stop session</button></div></article>
-          <article class="panel logs-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="liveActivity">LIVE ACTIVITY</p><h2 data-i18n="runtimeLogs">Runtime logs</h2></div><div class="log-actions"><button class="text-button" id="copy-logs" data-i18n="copyLogs">Copy logs</button><button class="text-button" id="clear-logs" data-i18n="clear">Clear</button></div></div><div class="log-list" id="log-list"><div class="empty-state"><span>⌁</span><p data-i18n="noLogs">Events and runtime messages will appear here.</p></div></div></article>
+
+        <div class="dashboard-grid">
+          <article class="panel session-panel">
+            <div class="panel-header"><div><h2 data-i18n="sessionProgressTitle">Session progress</h2><p class="panel-sub" id="dash-session-sub">No active Colab session</p></div><span class="status-pill status-idle" id="session-pill">● Idle</span></div>
+            <div class="dash-timeline" id="dash-timeline">
+              <div class="dash-step" data-dash-step="auth"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepAuth">Authenticate</b><small id="step-auth-sub">Sign-in required</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+              <div class="dash-step" data-dash-step="provision"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepProvision">Allocate GPU</b><small id="step-provision-sub">Waiting to start</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+              <div class="dash-step" data-dash-step="build"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepBuild">Download build</b><small id="step-build-sub">llama.cpp runtime</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+              <div class="dash-step" data-dash-step="model"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepModel">Download model</b><small id="step-model-sub">Waiting to start</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+              <div class="dash-step" data-dash-step="tunnel"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepTunnel">Start server &amp; tunnel</b><small id="step-tunnel-sub">llama-server · private SSH tunnel</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+              <div class="dash-step dash-step-ready is-idle" id="dash-timeline-ready" data-dash-step="ready"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b><span data-i18n="ready">Ready</span> <span class="dash-badge" id="step-ready-badge" data-i18n="waitingBadge">Waiting</span></b><small id="step-ready-sub" data-i18n="waitingStartShort">Waiting to start</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill" id="dash-overall-bar"></div></div></div></div>
+            </div>
+            <div class="panel-footer"><button class="button button-secondary btn-sm" id="dash-view-session" type="button" data-tab="session"><span data-i18n="viewSessionDetails">View session details</span><svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-arrow"/></svg></button><span class="runtime-readout"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-clock"/></svg><span data-i18n="runtimeLabel">Runtime</span> <b class="ltr-val" id="detail-elapsed">—</b></span></div>
+          </article>
+
+          <article class="panel metrics-panel">
+            <div class="panel-header"><h2 data-i18n="liveMetrics">Live metrics</h2><div class="seg-group" role="group" aria-label="Metrics window"><button class="seg-btn" type="button" data-metrics-window="60">1m</button><button class="seg-btn active" type="button" data-metrics-window="300">5m</button><button class="seg-btn" type="button" data-metrics-window="3600">1h</button><span class="seg-live status-idle" id="metrics-live-pill">● Idle</span></div></div>
+            <div class="metrics-chart-wrap">
+              <svg id="metrics-chart" viewBox="0 0 560 190" role="img" aria-label="Generation speed chart">
+                <defs><linearGradient id="metrics-grad" x1="0" y1="0" x2="0" y2="1"><stop class="grad-a" offset="0"/><stop class="grad-b" offset="1"/></linearGradient></defs>
+                <g id="metrics-grid"></g>
+                <path id="metrics-area" d=""/>
+                <path id="metrics-line" d="M44 156 L548 156"/>
+                <circle id="metrics-dot" r="4.5" cx="548" cy="156" hidden/>
+              </svg>
+              <div class="chart-callout ltr-val" id="metrics-callout">0.0 tok/s</div>
+            </div>
+            <div class="metrics-summary-grid">
+              <div><span class="metric-label" data-i18n="tokensGenerated">Tokens generated</span><b class="metric-val ltr-val" id="stat-tokens">0</b><small class="metric-sub ltr-val" id="stat-cached-total"></small></div>
+              <div><span class="metric-label" data-i18n="requestsTitle">Requests</span><b class="metric-val ltr-val" id="stat-requests">0</b><small class="metric-sub" id="stat-requests-sub" data-i18n="thisSession">This session</small></div>
+              <div><span class="metric-label" data-i18n="estComputeUnits">EST. COMPUTE UNITS</span><b class="metric-val metric-val-sm ltr-val" id="detail-cost-estimate">—</b><small class="metric-sub" id="detail-cost-note" data-i18n="costEstimateNote">Rough est. range · Colab does not report exact units</small></div>
+            </div>
+            <div class="panel-footer"><span class="footer-note"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-info"/></svg><span data-i18n="metricsFooterNote">Rough estimate while a session is active</span></span><button class="text-button link-btn" type="button" data-tab="history"><span data-i18n="viewHistory">View history</span><svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+          </article>
+        </div>
+
+        <article class="panel logs-panel">
+          <div class="logs-head"><div class="logs-title"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg><h2 data-i18n="logsTitle">Logs</h2><span class="log-source-tag">llama-server</span></div><div class="logs-tools"><input id="log-filter" type="search" placeholder="Filter logs…" data-i18n-placeholder="filterLogs" aria-label="Filter logs" autocomplete="off"><button class="button button-secondary btn-sm" id="copy-logs" type="button" data-i18n="copy">Copy</button><button class="button button-secondary btn-sm" id="clear-logs" type="button" data-i18n="clear">Clear</button></div></div>
+          <div class="log-list" id="log-list"><div class="empty-state"><p data-i18n="noLogs">Events and runtime messages will appear here.</p></div></div>
+          <div class="logs-footer"><span class="log-stream"><i class="dot" id="log-stream-dot" aria-hidden="true"></i><span id="log-stream-status" data-i18n="disconnected">Disconnected</span></span><span class="log-meta"><span id="log-count">0 lines</span><label class="log-autoscroll"><input id="log-autoscroll" type="checkbox" checked><span data-i18n="autoScroll">Auto-scroll</span></label></span></div>
+        </article>
+      </section>
+
+      <section class="page" id="page-session">
+        <div class="session-stack">
+          <article class="panel session-hero-card" id="session-hero-card">
+            <div class="session-orb" id="session-orb" aria-hidden="true"><span></span></div>
+            <div class="session-hero-main">
+              <div class="session-hero-title-row">
+                <h2 id="session-hero-title" data-i18n="noActiveSession">No active session</h2>
+                <span class="status-pill status-idle" id="session-status-pill" data-i18n="idleLabel">Idle</span>
+              </div>
+              <div class="session-hero-metrics">
+                <div class="session-metric-block">
+                  <span class="session-metric-label" data-i18n="sessionIdLabel">SESSION ID</span>
+                  <div class="session-id-pill">
+                    <code class="ltr-val" id="session-id-value">—</code>
+                    <button class="button button-secondary btn-xs" id="copy-session-id" type="button" disabled data-i18n="copy">Copy</button>
+                  </div>
+                </div>
+                <div class="session-metric-block">
+                  <span class="session-metric-label" data-i18n="elapsedTime">ELAPSED</span>
+                  <div class="session-metric-val"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-clock"/></svg><b class="ltr-val" id="session-elapsed">—</b></div>
+                </div>
+                <div class="session-metric-block session-metric-cu">
+                  <span class="session-metric-label" data-i18n="estComputeUnits">EST. COMPUTE UNITS</span>
+                  <div class="session-metric-val"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg><b class="ltr-val" id="session-cost-estimate">—</b></div>
+                  <small class="session-metric-note" id="session-cost-note" data-i18n="costEstimateNote">Rough est. range · Colab does not report exact units</small>
+                </div>
+              </div>
+              <p class="session-hero-sub" id="session-message-text" data-i18n="ready">Ready</p>
+            </div>
+            <div class="session-hero-actions">
+              <button class="button button-danger" id="stop-session" type="button" disabled><svg class="ico ico-sm" aria-hidden="true"><use href="#i-stop"/></svg><span data-i18n="stopSession">Stop session</span></button>
+              <button class="button button-secondary" id="quick-restart" type="button" disabled><svg class="ico ico-sm" aria-hidden="true"><use href="#i-refresh"/></svg><span data-i18n="restartLabel">Restart</span></button>
+            </div>
+          </article>
+
+          <div class="session-mid-grid">
+            <article class="panel session-progress-card">
+              <div class="panel-header">
+                <div class="card-heading-inline"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg><h2 data-i18n="startupProgressTitle">Startup progress</h2></div>
+                <span class="status-pill status-idle" id="session-progress-badge" data-i18n="idleLabel">Idle</span>
+              </div>
+              <div class="dash-timeline session-timeline" id="session-timeline">
+                <div class="dash-step" data-sess-step="auth"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepAuth">Authenticate</b><small>Sign-in required</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+                <div class="dash-step" data-sess-step="provision"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepProvision">Allocate GPU</b><small>Waiting to start</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+                <div class="dash-step" data-sess-step="build"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepDownloadBuildColab">Download llama.cpp build inside Colab</b><small>llama.cpp runtime</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+                <div class="dash-step" data-sess-step="model"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepModel">Download model</b><small>Waiting to start</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+                <div class="dash-step" data-sess-step="server"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepStartServer">Start llama-server</b><small>llama-server</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+                <div class="dash-step" data-sess-step="tunnel"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="stepOpenTunnel">Open private tunnel</b><small>Private SSH tunnel</small></div><div class="dash-step-meter"><span class="dash-step-pct">0%</span><div class="progress-track"><div class="progress-fill"></div></div></div></div>
+                <div class="dash-step session-step-ready is-idle" data-sess-step="ready" id="sess-step-ready"><span class="dash-step-mark"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><div class="dash-step-text"><b data-i18n="ready">Ready</b><small id="sess-ready-sub" data-i18n="waitingStartShort">Waiting to start</small></div><span class="status-pill status-idle" id="sess-ready-pill" data-i18n="waitingBadge">Waiting</span></div>
+              </div>
+            </article>
+
+            <div class="session-right-stack">
+              <article class="panel session-runtime-card">
+                <div class="panel-header">
+                  <div class="card-heading-inline"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg><h2 data-i18n="runtimeCardTitle">Runtime</h2></div>
+                  <span class="status-pill status-idle" id="session-runtime-pill" data-i18n="idleLabel">Idle</span>
+                </div>
+                <div class="runtime-spec-list">
+                  <div class="runtime-spec-row">
+                    <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg><span data-i18n="gpu">GPU</span></span>
+                    <span class="runtime-spec-val"><b class="ltr-val" id="detail-gpu">—</b><span class="spec-tag ltr-val" id="session-rt-vram" hidden></span></span>
+                  </div>
+                  <div class="runtime-spec-row">
+                    <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-layers"/></svg><span data-i18n="modelEyebrow">MODEL</span></span>
+                    <span class="runtime-spec-val"><b class="ltr-val ellipsis" id="detail-file">—</b><code class="quant-pill" id="session-rt-quant" hidden></code></span>
+                  </div>
+                  <div class="runtime-spec-row">
+                    <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-context"/></svg><span data-i18n="contextLabel">CONTEXT</span></span>
+                    <span class="runtime-spec-val"><b class="ltr-val" id="session-rt-ctx">—</b><span class="spec-tag" id="session-rt-slots" hidden></span></span>
+                  </div>
+                  <label class="runtime-spec-row runtime-spec-toggle" for="session-prompt-caching">
+                    <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="promptCachingOption">Prompt caching</span></span>
+                    <span class="inline-toggle"><span class="toggle-state is-on" id="session-prompt-cache-state" data-i18n="stateOn">On</span><input id="session-prompt-caching" type="checkbox" checked><i class="toggle" aria-hidden="true"></i></span>
+                  </label>
+                  <div class="runtime-spec-row">
+                    <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-plug"/></svg><span data-i18n="tunnelStatus">TUNNEL STATUS</span></span>
+                    <span class="spec-tunnel"><b id="session-rt-tunnel" data-i18n="disconnected">Disconnected</b><i class="dot" id="session-rt-tunnel-dot" aria-hidden="true"></i></span>
+                  </div>
+                </div>
+                <div class="runtime-spec-footer"><span data-i18n="started">STARTED</span><b id="detail-started">—</b></div>
+              </article>
+
+              <article class="panel session-idle-card">
+                <div class="panel-header">
+                  <div class="card-heading-inline"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><h2 data-i18n="idleAutoStopTitle">Idle auto-stop</h2></div>
+                  <label class="inline-toggle" for="session-idle-enabled"><span class="toggle-state" id="session-idle-state" data-i18n="stateOff">Off</span><input id="session-idle-enabled" type="checkbox"><i class="toggle" aria-hidden="true"></i></label>
+                </div>
+                <p class="panel-sub" data-i18n="idleAutoStopPrompt">Stop the session automatically if idle for:</p>
+                <div class="idle-duration-grid" role="group" aria-label="Idle timeout duration">
+                  <button type="button" class="idle-dur-btn" data-idle-minutes="15" aria-pressed="false"><b class="ltr-val">15</b><small data-i18n="minutesWord">minutes</small></button>
+                  <button type="button" class="idle-dur-btn active" data-idle-minutes="30" aria-pressed="true"><b class="ltr-val">30</b><small data-i18n="minutesWord">minutes</small></button>
+                  <button type="button" class="idle-dur-btn" data-idle-minutes="60" aria-pressed="false"><b class="ltr-val">60</b><small data-i18n="minutesWord">minutes</small></button>
+                </div>
+                <span class="footer-note idle-hint-note"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-info"/></svg><span data-i18n="idleAutoStopToggleHelp">Uses the existing clean stop path and cancels on any new request</span></span>
+              </article>
+            </div>
+          </div>
+
+          <article class="panel logs-panel">
+            <div class="logs-head">
+              <div class="logs-title"><svg class="ico" aria-hidden="true"><use href="#i-terminal"/></svg><h2 data-i18n="logsTitle">Logs</h2><span class="log-source-tag">llama-server</span></div>
+              <div class="logs-tools">
+                <button class="button button-secondary btn-sm" id="session-copy-logs" type="button" data-i18n="copy">Copy</button>
+                <button class="button button-secondary btn-sm" id="session-clear-logs" type="button" data-i18n="clear">Clear</button>
+              </div>
+            </div>
+            <div class="log-list" id="session-log-list"><div class="empty-state"><p data-i18n="noLogs">Events and runtime messages will appear here.</p></div></div>
+            <div class="logs-footer">
+              <span class="log-stream"><i class="dot" id="session-log-stream-dot" aria-hidden="true"></i><span id="session-log-stream-status" data-i18n="disconnected">Disconnected</span></span>
+              <span class="log-meta"><span id="session-log-count">0 lines</span><label class="log-autoscroll"><input id="session-log-autoscroll" type="checkbox" checked><span data-i18n="autoScroll">Auto-scroll</span></label></span>
+            </div>
+          </article>
         </div>
       </section>
 
+      <section class="page" id="page-playground">
+        <article class="panel playground-panel" id="playground-panel">
+          <div class="playground-header">
+            <div class="playground-header-meta">
+              <span class="status-pill status-idle playground-status-pill" id="playground-status-pill">
+                <i class="dot" id="playground-status-dot" aria-hidden="true"></i>
+                <span class="pg-status-word" id="playground-status-state" data-i18n="pgStateNoSession">No session</span>
+                <span class="pg-status-sep" id="playground-status-sep" aria-hidden="true" hidden>·</span>
+                <span class="pg-status-detail ltr-val" id="playground-status-detail" hidden></span>
+              </span>
+              <span class="pg-privacy-note" data-i18n="pgPrivacyNote">In-memory only · never saved or logged</span>
+            </div>
+            <div class="playground-header-actions">
+              <button class="button button-secondary pg-new-chat-btn" id="playground-new-chat" type="button">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-plus"/></svg>
+                <span data-i18n="newChat">New chat</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="playground-messages-wrap" id="playground-messages-wrap">
+            <div class="playground-empty" id="playground-empty-state">
+              <span class="stat-icon-box pg-empty-icon"><svg class="ico" aria-hidden="true"><use id="playground-empty-icon" href="#i-flask"/></svg></span>
+              <h2 id="playground-empty-title" data-i18n="pgEmptyNoSessionTitle">No model session running</h2>
+              <p id="playground-empty-text" data-i18n="pgEmptyNoSessionSub">Start a Colab GPU session first to chat with your local model in Playground.</p>
+              <div class="pg-starting-meter" id="playground-empty-meter" hidden>
+                <div class="progress-track"><div class="progress-fill" id="playground-empty-fill"></div></div>
+                <small class="ltr-val" id="playground-empty-pct">0%</small>
+              </div>
+              <div class="pg-empty-actions" id="playground-empty-actions">
+                <button class="button button-primary" id="playground-empty-cta" type="button">
+                  <span id="playground-empty-cta-label" data-i18n="chooseModelBtn">Choose a model</span>
+                  <svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-arrow"/></svg>
+                </button>
+              </div>
+              <div class="pg-starters" id="playground-starters" hidden>
+                <button class="pg-starter-btn" type="button" data-starter="csv" data-i18n="pgStarterCsv">Write a Python function to read a CSV file</button>
+                <button class="pg-starter-btn" type="button" data-starter="cache" data-i18n="pgStarterCache">Explain KV prompt caching in simple terms</button>
+                <button class="pg-starter-btn" type="button" data-starter="api" data-i18n="pgStarterApi">Show a curl example for /v1/chat/completions</button>
+              </div>
+            </div>
+            <div class="playground-messages" id="playground-messages" role="log" aria-live="polite" hidden></div>
+          </div>
+
+          <div class="notice notice-amber pg-state-banner" id="playground-state-banner" hidden>
+            <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>
+            <div class="pg-banner-body">
+              <b id="playground-banner-title"></b>
+              <p id="playground-banner-text"></p>
+            </div>
+            <button class="button button-secondary btn-sm" id="playground-banner-cta" type="button"></button>
+          </div>
+
+          <div class="playground-composer is-disabled" id="playground-composer">
+            <textarea id="playground-input" rows="2" disabled placeholder="Message the model…" data-i18n-placeholder="composerPlaceholder" aria-label="Message the model"></textarea>
+            <div class="playground-composer-bar">
+              <div class="playground-composer-meta">
+                <span class="pg-model-chip" id="playground-model-chip">
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-sparkle"/></svg>
+                  <span class="ltr-val" id="playground-model-chip-text" data-i18n="noModelShort">No model</span>
+                </span>
+                <span class="composer-hint" id="playground-composer-hint" data-i18n="pgReasonNoSession">No active session — start a session to enable chat.</span>
+              </div>
+              <div class="playground-composer-actions">
+                <button class="button button-danger pg-stop-btn" id="playground-stop" type="button" hidden>
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-stop"/></svg>
+                  <span data-i18n="stopGeneration">Stop</span>
+                </button>
+                <button class="button button-primary pg-send-btn" id="playground-send" type="button" disabled>
+                  <span data-i18n="sendLabel">Send</span>
+                  <svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-send"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+
       <section class="page" id="page-auth">
-        <div class="page-heading"><div><p class="eyebrow" data-i18n="authEyebrow">AUTHENTICATION</p><h1 data-i18n="colabAuthentication">Google Colab authentication</h1><p class="subheading" data-i18n="authHelp">Use the official Colab CLI authorization flow. LocalColab never asks for your Google password or cookies.</p></div></div>
         <div class="settings-stack">
           <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">G</div><div><h2 data-i18n="colabAuthentication">Google Colab authentication</h2><p data-i18n="authHelp">Use the official Colab CLI authorization flow. LocalColab never asks for your Google password or cookies.</p></div><span class="status-pill status-idle" id="auth-pill">Signed out</span></div><div class="auth-flow" id="auth-flow"><div class="notice notice-amber" id="auth-storage-error" hidden><span>⚠</span><div><b id="auth-storage-error-title" data-i18n="storageErrorTitle">Token storage error</b><p id="auth-storage-error-text"></p></div></div><div class="auth-actions"><button class="button button-primary" id="auth-start" data-i18n="signInColab">Sign in with Google</button><button class="button button-danger button-lg" id="auth-signout" hidden data-i18n="signOut">Sign out</button></div><p class="auth-caption" data-i18n="withGoogleNotApp">with google not with app</p><label class="field-label" for="auth-code" id="auth-code-label" hidden data-i18n="authCodeLabel">AUTHORIZATION CODE FROM GOOGLE</label><div class="search-row" id="auth-code-row" hidden><input id="auth-code" type="text" placeholder="Paste authorization code only"><button class="button button-secondary" id="auth-submit" data-i18n="verifyCode">Verify</button></div><p class="auth-error-msg" id="auth-error" hidden></p><p class="field-hint" id="auth-hint" data-i18n="authHint">A browser-based code flow will appear here. Never paste your password, cookies, or session data.</p></div></article>
         </div>
       </section>
 
       <section class="page" id="page-model">
-        <div class="page-heading"><div><p class="eyebrow" data-i18n="configure">CONFIGURE</p><h1 data-i18n="modelTitle">Start a Colab session.</h1><p class="subheading" data-i18n="modelSubtitle">Choose a public GGUF model from Hugging Face. The model downloads to Colab, not your device.</p></div></div>
-        <div class="content-grid model-grid">
-          <article class="panel form-panel">
-            <div class="step-heading"><span class="step-number">01</span><div><h2 data-i18n="chooseModel">Choose a model</h2><p data-i18n="chooseModelHelp">Search Hugging Face or enter a repository ID.</p></div></div>
-            <div class="rec-section" id="rec-section">
-              <div class="rec-header">
-                <span class="field-label" data-i18n="recommendedModels">RECOMMENDED FOR YOUR GPU</span>
-                <span class="status-pill status-idle" id="rec-tier-pill">T4 · 15 GB</span>
+        <div class="model-stack">
+          <article class="panel model-source-card">
+            <label class="model-field-label" for="repo-id"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-box"/></svg><span data-i18n="hfRepoLabel">Hugging Face repository</span></label>
+            <div class="hf-search-bar">
+              <div class="hf-input-wrap">
+                <svg class="ico ico-sm hf-input-ico" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="repo-id" type="text" placeholder="Search Hugging Face or enter owner/model-name…" data-i18n-placeholder="searchRepoPlaceholder" autocomplete="off">
               </div>
-              <p class="field-hint rec-meta" id="rec-meta"></p>
-              <div class="rec-grid" id="rec-list"></div>
+              <button class="button button-primary hf-search-btn" id="search-models" type="button"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-search"/></svg><span data-i18n="search">Search</span></button>
             </div>
-            <label class="field-label" for="model-search" data-i18n="searchHf">SEARCH HUGGING FACE</label>
-            <div class="search-row"><input id="model-search" type="text" placeholder="e.g. Qwen GGUF" autocomplete="off"><button class="button button-secondary" id="search-models" data-i18n="search">Search</button></div>
-            <div class="search-results" id="search-results"></div>
-            <div class="selected-model-banner" id="selected-model-banner" hidden><div><small data-i18n="selectedModel">SELECTED MODEL</small><b id="selected-model-name"></b></div><button class="text-button" id="change-model" type="button" data-i18n="changeModel">Change model</button></div>
-            <div class="or-divider"><span data-i18n="orEnterRepo">OR ENTER REPOSITORY</span></div>
-            <label class="field-label" for="repo-id" data-i18n="repoId">HUGGING FACE REPOSITORY ID</label><input id="repo-id" type="text" placeholder="owner/model-name" autocomplete="off">
-            <div class="file-header"><label class="field-label" for="model-file" data-i18n="ggufFile">GGUF FILE</label></div>
-            <select id="model-file"><option value="" data-i18n="selectRepoFirst">Enter a repository and load its files</option></select>
-            <div class="files-state" id="files-loading" hidden><span data-i18n="loadingFiles">Loading GGUF files…</span></div>
-            <div class="files-state files-error" id="files-error" hidden><span id="files-error-text"></span><button class="text-button" id="retry-load-files" type="button" data-i18n="retry">Retry</button></div>
-            <div class="notice notice-amber" id="quant-fallback-notice" hidden><span>ⓘ</span><div><p id="quant-fallback-text"></p></div></div>
-            <div class="notice notice-amber" id="vram-warning" hidden><span>⚠</span><div><p id="vram-warning-text"></p></div></div>
-            <div class="field-hint" data-i18n="publicOnly">Only public repositories are supported in v1. Choose one GGUF file.</div>
-            <div class="divider"></div>
-            <div class="step-heading"><span class="step-number">02</span><div><h2 data-i18n="startRuntime">Start the runtime</h2><p data-i18n="runtimeHelp">LocalColab automatically selects a GPU, quantization-aware setup and context.</p></div></div>
-            <div class="preset-section" id="preset-section">
-              <div class="preset-header">
-                <span class="field-label" data-i18n="usagePreset">USAGE PRESET</span>
-                <span class="status-pill status-custom" id="preset-custom-badge" hidden data-i18n="presetCustomized">Customized</span>
+            <div class="search-results" id="search-results" hidden></div>
+            <div class="selected-model-banner" id="selected-model-banner" hidden><div><small data-i18n="selectedModel">SELECTED MODEL</small><b class="ltr-val" id="selected-model-name"></b></div><button class="text-button" id="change-model" type="button" data-i18n="changeModel">Change model</button></div>
+
+            <div class="gguf-field-block">
+              <label class="model-field-label" for="model-file"><span data-i18n="ggufFileLabel">GGUF file</span></label>
+              <div class="gguf-select-wrap">
+                <svg class="ico ico-sm gguf-file-ico" aria-hidden="true"><use href="#i-file"/></svg>
+                <select id="model-file"><option value="" data-i18n="selectRepoFirst">Enter a repository and load its files</option></select>
+                <span class="gguf-rec-badge" id="gguf-rec-badge" hidden data-i18n="recommendedBadge">Recommended</span>
               </div>
-              <div class="preset-grid">
-                <button type="button" class="preset-card active" data-preset="agent" aria-pressed="true">
+              <div class="files-state" id="files-loading" hidden><span data-i18n="loadingFiles">Loading GGUF files…</span></div>
+              <div class="files-state files-error" id="files-error" hidden><span id="files-error-text"></span><button class="text-button" id="retry-load-files" type="button" data-i18n="retry">Retry</button></div>
+              <div class="notice notice-amber" id="quant-fallback-notice" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="#i-info"/></svg><div><p id="quant-fallback-text"></p></div></div>
+              <div class="notice notice-amber" id="vram-warning" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="#i-alert"/></svg><div><p id="vram-warning-text"></p></div></div>
+              <p class="gguf-hint" id="gguf-file-hint" data-i18n="publicOnly">Only public repositories are supported in v1. Choose one GGUF file.</p>
+            </div>
+          </article>
+
+          <section class="rec-section-block" id="rec-section">
+            <div class="rec-header">
+              <div class="rec-header-left">
+                <h2 data-i18n="recommendedModels">Recommended for your GPU</h2>
+                <span class="status-pill status-running rec-tier-badge" id="rec-tier-pill"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg><span class="ltr-val" id="rec-tier-text">T4 · 15 GB</span></span>
+                <span class="rec-meta" id="rec-meta"></span>
+              </div>
+              <button type="button" class="text-button view-all-btn" id="open-all-models" data-tab="all-models"><span data-i18n="viewAllModels">View all models</span><svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            </div>
+            <div class="rec-grid" id="rec-list"></div>
+          </section>
+
+          <section class="preset-section" id="preset-section">
+            <div class="preset-header">
+              <div class="preset-heading-group">
+                <h2 data-i18n="usagePresetTitle">Usage preset</h2>
+                <span class="preset-sub" data-i18n="usagePresetSub">How LocalColab shares context across requests.</span>
+              </div>
+              <span class="status-pill status-custom" id="preset-custom-badge" hidden data-i18n="presetCustomized">Customized</span>
+            </div>
+            <div class="preset-grid">
+              <button type="button" class="preset-card active" data-preset="agent" aria-pressed="true">
+                <span class="preset-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg></span>
+                <span class="preset-body">
                   <span class="preset-card-head"><b data-i18n="presetAgent">Agent / coding</b><span class="preset-state-pill" data-i18n="presetSelected">Selected</span></span>
                   <small data-i18n="presetAgentDesc">Dynamic context · up to 2 slots, largest context per request · prompt cache on</small>
-                </button>
-                <button type="button" class="preset-card" data-preset="chat" aria-pressed="false">
+                  <span class="preset-chips"><span class="preset-chip" data-i18n="chipAgentSlots">Up to 2 slots</span><span class="preset-chip" data-i18n="autoCtxChip">AUTO context</span></span>
+                </span>
+                <span class="preset-radio" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="preset-card" data-preset="chat" aria-pressed="false">
+                <span class="preset-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span>
+                <span class="preset-body">
                   <span class="preset-card-head"><b data-i18n="presetChat">Chat</b><span class="preset-state-pill" data-i18n="presetSelected">Selected</span></span>
                   <small data-i18n="presetChatDesc">4 parallel slots · balanced context · prompt cache on</small>
-                </button>
-              </div>
+                  <span class="preset-chips"><span class="preset-chip" data-i18n="chipChatSlots">4 slots</span><span class="preset-chip" data-i18n="balancedChip">Balanced</span></span>
+                </span>
+                <span class="preset-radio" aria-hidden="true"></span>
+              </button>
+            </div>
+          </section>
+
+          <article class="panel prompt-cache-card">
+            <label class="option-row option-toggle-row prompt-cache-row" for="prompt-caching">
+              <span class="option-meta"><span class="prompt-cache-icon"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></span><span><b data-i18n="promptCachingOption">Prompt caching</b><small data-i18n="promptCachingHelp">Reuse KV cache for shared prefixes; speeds up multi-turn and agent loops</small></span></span>
+              <span class="toggle-control"><span class="toggle-state is-on" id="prompt-caching-state" data-i18n="stateOn">On</span><input id="prompt-caching" type="checkbox" checked><i class="toggle" aria-hidden="true"></i></span>
+            </label>
+          </article>
+
+          <article class="panel runtime-options-card">
+            <div class="runtime-options-head">
+              <div><h2 data-i18n="runtimeOptionsTitle">Runtime options</h2><p class="panel-sub" data-i18n="runtimeHelp">LocalColab automatically selects a GPU, quantization-aware setup and context.</p></div>
             </div>
             <div class="config-options">
               <div class="option-row">
-                <div class="option-meta"><span class="summary-icon">◈</span><div><b data-i18n="gpuOption">GPU</b><small data-i18n="gpuOptionHelp">Auto tries T4 then L4; pick T4 or L4 to lock one tier</small></div></div>
+                <div class="option-meta"><span class="option-icon"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg></span><div><b data-i18n="gpuOption">GPU</b><small data-i18n="gpuOptionHelp">Auto tries T4 then L4; pick T4 or L4 to lock one tier</small></div></div>
                 <select id="gpu-selection" aria-label="GPU"><option value="AUTO">AUTO (T4 → L4)</option><option value="T4">T4</option><option value="L4">L4</option></select>
               </div>
               <div class="option-row">
-                <div class="option-meta"><span class="summary-icon">◫</span><div><b data-i18n="contextOption">Context</b><small data-i18n="contextOptionHelp">Token window per session; larger values need more VRAM</small></div></div>
+                <div class="option-meta"><span class="option-icon"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-context"/></svg></span><div><b data-i18n="contextOption">Context</b><small data-i18n="contextOptionHelp">Token window per session; larger values need more VRAM</small></div></div>
                 <select id="context-size" aria-label="Context"><option value="AUTO">AUTO</option><option value="16k">16k</option><option value="32k">32k</option><option value="64k">64k</option><option value="128k">128k</option><option value="256k">256k</option><option value="500k" data-i18n="notRecommended">500k (not recommended)</option></select>
               </div>
               <div class="option-row">
-                <div class="option-meta"><span class="summary-icon">▤</span><div><b data-i18n="parallelOption">Parallel requests</b><small data-i18n="parallelOptionHelp">Concurrent requests (not context); AUTO scales to fit</small></div></div>
+                <div class="option-meta"><span class="option-icon"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-layers"/></svg></span><div><b data-i18n="parallelOption">Parallel requests</b><small data-i18n="parallelOptionHelp">Concurrent requests (not context); AUTO scales to fit</small></div></div>
                 <select id="parallel-requests" aria-label="Parallel requests"><option value="AUTO">AUTO</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select>
               </div>
-              <label class="option-row option-toggle-row" for="prompt-caching">
-                <div class="option-meta"><span class="summary-icon">⚡</span><div><b data-i18n="promptCachingOption">Prompt caching</b><small data-i18n="promptCachingHelp">Reuse KV cache for shared prefixes; speeds up multi-turn and agent loops</small></div></div>
-                <span class="toggle-control"><span class="toggle-state is-on" id="prompt-caching-state" data-i18n="stateOn">On</span><input id="prompt-caching" type="checkbox" checked><i class="toggle" aria-hidden="true"></i></span>
-              </label>
               <div class="per-slot-hint" id="per-slot-context"></div>
             </div>
-            <button class="button button-primary button-wide" id="start-session"><span>↗</span><span data-i18n="startSession">Start session</span></button>
-            <p class="microcopy" data-i18n="computeNotice">Starting a session allocates Google Colab compute. It is never started during setup or testing.</p>
+            <div class="runtime-options-footer">
+              <p class="microcopy" data-i18n="computeNotice">Starting a session allocates Google Colab compute. It is never started during setup or testing.</p>
+              <button class="button button-primary start-session-cta" id="start-session" type="button"><svg class="ico ico-sm ico-fill" aria-hidden="true"><use href="#i-play"/></svg><span data-i18n="startSession">Start session</span></button>
+            </div>
           </article>
-          <aside class="panel progress-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="sessionProgress">SESSION PROGRESS</p><h2 data-i18n="startupTimeline">Startup timeline</h2></div><span class="progress-percent" id="progress-percent">0%</span></div><div class="large-progress"><div id="large-progress-fill"></div></div><p class="progress-message" id="progress-message" data-i18n="waitingStart">Waiting to start…</p><div class="timeline" id="timeline"><div class="timeline-item" data-step="provision"><i></i><span data-i18n="gpuProvision">Provision GPU</span><small>0%</small></div><div class="timeline-item" data-step="build"><i></i><span data-i18n="buildRuntime">Build / restore llama.cpp</span><small>0%</small></div><div class="timeline-item" data-step="model"><i></i><span data-i18n="downloadModel">Download model to Colab</span><small>0%</small></div><div class="timeline-item" data-step="tunnel"><i></i><span data-i18n="openTunnel">Open private SSH tunnel</span><small>0%</small></div></div><div class="progress-note"><span>ⓘ</span><p data-i18n="longOps">GPU allocation, builds and downloads can take time. Progress and logs stay visible here.</p></div></aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-all-models">
+        <div class="catalog-stack">
+          <div class="catalog-back-row">
+            <button type="button" class="text-button back-link-btn" id="back-to-model" data-tab="model"><svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-arrow-left"/></svg><span data-i18n="backToRecommended">Back to recommended</span></button>
+          </div>
+          <div class="catalog-toolbar">
+            <div class="catalog-search-box">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-search"/></svg>
+              <input id="catalog-search" type="search" placeholder="Search models…" data-i18n-placeholder="searchModelsPlaceholder" aria-label="Search models" autocomplete="off">
+            </div>
+            <div class="catalog-sort-box">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-sort"/></svg>
+              <label for="catalog-sort" data-i18n="sortLabel">Sort:</label>
+              <select id="catalog-sort" aria-label="Sort models">
+                <option value="recommended" data-i18n="sortRecommended">Recommended</option>
+                <option value="size_asc" data-i18n="sortSizeAsc">Size: smallest</option>
+                <option value="size_desc" data-i18n="sortSizeDesc">Size: largest</option>
+                <option value="context_desc" data-i18n="sortContextDesc">Context: highest</option>
+                <option value="name_asc" data-i18n="sortNameAsc">Name: A–Z</option>
+              </select>
+            </div>
+          </div>
+          <div class="catalog-filters-row">
+            <div class="filter-chips" role="group" aria-label="Model filters">
+              <button type="button" class="filter-chip active" data-catalog-filter="all" aria-pressed="true" data-i18n="filterAll">All</button>
+              <button type="button" class="filter-chip" data-catalog-filter="fits" aria-pressed="false" id="catalog-filter-fits">Fits T4 15 GB</button>
+              <button type="button" class="filter-chip" data-catalog-filter="coding" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-code"/></svg><span data-i18n="filterCoding">Coding</span></button>
+              <button type="button" class="filter-chip" data-catalog-filter="chat" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chat"/></svg><span data-i18n="filterChat">Chat</span></button>
+              <button type="button" class="filter-chip" data-catalog-filter="vision" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="filterVision">Vision</span></button>
+              <button type="button" class="filter-chip" data-catalog-filter="small" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-leaf"/></svg><span data-i18n="filterSmall">Small</span></button>
+            </div>
+            <span class="catalog-count" id="catalog-count">0 models</span>
+          </div>
+          <article class="panel catalog-panel">
+            <div class="catalog-head" aria-hidden="true">
+              <span data-i18n="colModel">MODEL</span>
+              <span data-i18n="colSize">SIZE</span>
+              <span data-i18n="colContext">CONTEXT</span>
+              <span data-i18n="colGpuFit">GPU FIT</span>
+              <span></span>
+            </div>
+            <div class="catalog-list" id="catalog-list"></div>
+            <div class="catalog-footer">
+              <span class="catalog-footer-note"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-info"/></svg><span id="catalog-footer-note" data-i18n="catalogFooterNote">Verified GGUF sizes from Hugging Face · downloaded directly inside your Colab session.</span></span>
+              <span class="catalog-footer-meta ltr-val">Quant: Q4_K_M · GGUF · llama.cpp</span>
+            </div>
+          </article>
         </div>
       </section>
 
       <section class="page" id="page-connection">
-        <div class="page-heading"><div><p class="eyebrow" data-i18n="connect">CONNECT</p><h1 data-i18n="connectionTitle">Your local API endpoint.</h1><p class="subheading" data-i18n="connectionSubtitle">Use these credentials in any OpenAI-compatible app running on this device.</p></div></div>
-        <div class="content-grid connection-grid">
-          <article class="panel connection-panel"><div class="panel-header"><div><p class="eyebrow" data-i18n="endpoint">ENDPOINT</p><h2 data-i18n="apiCredentials">API credentials</h2></div><span class="status-pill status-private">⌁ <span data-i18n="localOnly">Local only</span></span></div>
-            <label class="field-label" data-i18n="baseUrl">BASE URL</label><div class="copy-field"><code id="base-url">http://127.0.0.1:8765/v1</code><button class="copy-btn" type="button" data-copy="base-url" aria-label="Copy base URL" data-i18n="copy">Copy</button></div>
-            <label class="field-label" data-i18n="modelId">MODEL ID</label><div class="copy-field"><code id="model-id">—</code><button class="copy-btn" id="copy-model-id" type="button" data-copy="model-id" aria-label="Copy model ID" data-i18n="copy" disabled>Copy</button></div>
-            <label class="field-label" data-i18n="apiKey">API KEY</label><div class="copy-field"><code id="api-key">••••••••••••••••••••••••</code><button class="copy-btn" type="button" data-copy="api-key" aria-label="Copy API key" data-i18n="copy">Copy</button></div>
-            <div class="key-actions"><button class="text-button" id="reveal-key" data-i18n="revealKey">Show key</button><button class="text-button danger-text" id="rotate-key" data-i18n="rotateKey">Rotate API key</button></div>
-            <div class="divider"></div><div class="endpoint-meta"><div><span data-i18n="tunnelStatus">TUNNEL STATUS</span><b id="tunnel-status">Disconnected</b></div><div><span data-i18n="authStatus">COLAB AUTH</span><b id="connection-auth">Signed out</b></div></div>
-          </article>
-          <article class="panel code-panel"><p class="eyebrow" data-i18n="quickSetup">QUICK SETUP</p><h2 data-i18n="useWithTools">Use with your tools</h2><p class="panel-copy" data-i18n="envHelp">Add the Base URL and API key to your OpenAI-compatible client.</p><div class="code-window"><div class="code-top"><span>Python / OpenAI SDK</span><button class="copy-btn" type="button" data-copy-text="from openai import OpenAI\nclient = OpenAI(base_url='http://127.0.0.1:8765/v1', api_key='YOUR_LOCALCOLAB_KEY')" aria-label="Copy Python snippet" data-i18n="copy">Copy</button></div><pre><code>from openai import OpenAI
+        <div class="conn-stack">
+          <article class="panel conn-api-card">
+            <div class="panel-header conn-api-header">
+              <div class="conn-title-group">
+                <span class="conn-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-code"/></svg></span>
+                <div>
+                  <h2 data-i18n="openaiApiTitle">OpenAI-compatible API</h2>
+                  <p class="panel-sub" data-i18n="openaiApiSub">Use this endpoint in any client that supports the OpenAI API format.</p>
+                </div>
+              </div>
+              <span class="status-pill status-idle" id="conn-server-pill" data-i18n="localOnlyIdle">Local only</span>
+            </div>
 
-client = OpenAI(
-    base_url="http://127.0.0.1:8765/v1",
-    api_key="YOUR_LOCALCOLAB_KEY"
-)</code></pre></div><div class="warning-card"><span>⚠</span><p><b data-i18n="keepPrivate">Keep this key private.</b> <span data-i18n="keepPrivateText">It protects your local API. Do not share the URL or key with anyone.</span></p></div></article>
+            <div class="conn-field-block">
+              <div class="conn-field-head"><span class="conn-field-label"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-link"/></svg><span data-i18n="baseUrl">BASE URL</span></span></div>
+              <div class="conn-field-row">
+                <div class="copy-field conn-copy-field"><i class="dot" id="conn-url-dot" aria-hidden="true"></i><code class="ltr-val" id="base-url">http://127.0.0.1:8765/v1</code></div>
+                <button class="copy-btn" type="button" data-copy="base-url" aria-label="Copy base URL" data-i18n="copy">Copy</button>
+              </div>
+            </div>
+
+            <div class="conn-field-block">
+              <div class="conn-field-head">
+                <span class="conn-field-label"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-key"/></svg><span data-i18n="apiKey">API KEY</span></span>
+                <span class="conn-private-note" data-i18n="keepPrivateInline">Keep this key private — it only works on this machine.</span>
+              </div>
+              <div class="conn-field-row">
+                <div class="copy-field conn-copy-field"><code class="ltr-val" id="api-key">••••••••••••••••••••••••</code></div>
+                <button class="button button-secondary conn-show-btn" id="reveal-key" type="button"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-eye"/></svg><span id="reveal-key-label" data-i18n="revealKey">Show key</span></button>
+                <button class="copy-btn" type="button" data-copy="api-key" aria-label="Copy API key" data-i18n="copy">Copy</button>
+              </div>
+              <div class="key-actions conn-key-actions">
+                <button class="text-button danger-text" id="rotate-key" type="button" data-i18n="rotateKey">Rotate API key</button>
+                <span class="conn-auth-meta"><span data-i18n="authStatus">COLAB AUTH</span>: <b id="connection-auth" data-i18n="signedOut">Signed out</b></span>
+              </div>
+            </div>
+
+            <div class="conn-field-block">
+              <div class="conn-field-head"><span class="conn-field-label"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-box"/></svg><span data-i18n="modelId">MODEL ID</span></span></div>
+              <div class="conn-field-row">
+                <div class="copy-field conn-copy-field"><code class="ltr-val" id="model-id">—</code></div>
+                <button class="copy-btn" id="copy-model-id" type="button" data-copy="model-id" aria-label="Copy model ID" data-i18n="copy" disabled>Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel conn-tools-card">
+            <div class="panel-header conn-api-header">
+              <div class="conn-title-group">
+                <span class="conn-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-wrench"/></svg></span>
+                <div>
+                  <h2 data-i18n="connectToolsTitle">Connect your tools</h2>
+                  <p class="panel-sub" data-i18n="connectToolsSub">Pick a tool to see its ready-to-paste configuration.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="tool-cards-grid" role="group" aria-label="Supported tools">
+              <button type="button" class="tool-card active" data-tool="kilo" aria-pressed="true">
+                <span class="tool-badge tool-badge-kilo" aria-hidden="true">K</span>
+                <span class="tool-meta"><b>Kilo Code</b><small data-i18n="kiloSub">VS Code agent · API settings</small></span>
+                <span class="tool-indicator" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="tool-card" data-tool="continue" aria-pressed="false">
+                <span class="tool-badge tool-badge-continue" aria-hidden="true">C</span>
+                <span class="tool-meta"><b>Continue</b><small data-i18n="continueSub">VS Code / JetBrains · config.yaml</small></span>
+                <span class="tool-indicator" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="tool-card" data-tool="openwebui" aria-pressed="false">
+                <span class="tool-badge tool-badge-openwebui" aria-hidden="true">OW</span>
+                <span class="tool-meta"><b>Open WebUI</b><small data-i18n="openWebUiSub">Web UI · Admin settings</small></span>
+                <span class="tool-indicator" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="code-window conn-code-window">
+              <div class="code-top">
+                <span class="code-top-left"><span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="ltr-val" id="tool-snippet-file">kilo-code-settings.json</span></span>
+                <button class="copy-btn" id="copy-tool-snippet" type="button" aria-label="Copy configuration" data-i18n="copy">Copy</button>
+              </div>
+              <pre class="ltr-val"><code id="tool-snippet-code"></code></pre>
+            </div>
+
+            <div class="conn-snippet-footer">
+              <span class="footer-note"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-info"/></svg><span data-i18n="pasteIntoTool">Paste this into your tool settings.</span></span>
+              <span class="tool-path ltr-val" id="tool-snippet-path">Kilo Code → Settings → API Provider</span>
+            </div>
+          </article>
+
+          <article class="panel conn-status-strip">
+            <div class="conn-strip-cell conn-strip-main">
+              <i class="dot" id="conn-tunnel-dot" aria-hidden="true"></i>
+              <div class="conn-strip-text"><b id="tunnel-status" data-i18n="disconnected">Disconnected</b><small class="ltr-val" id="conn-tunnel-sub">127.0.0.1:8765 · Private SSH</small></div>
+            </div>
+            <div class="conn-strip-cell">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-gauge"/></svg>
+              <div class="conn-strip-text"><span data-i18n="lastLatencyLabel">Last prefill</span><b class="ltr-val" id="conn-latency">—</b></div>
+            </div>
+            <div class="conn-strip-cell">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-doc"/></svg>
+              <div class="conn-strip-text"><span data-i18n="requestsSessionLabel">Requests this session</span><b class="ltr-val" id="conn-requests">0</b></div>
+            </div>
+            <div class="conn-strip-cell conn-strip-cache">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-bars"/></svg>
+              <div class="conn-strip-text"><span data-i18n="cacheHitRateLabel">Cache hit rate</span><b class="ltr-val" id="conn-cache-rate">—</b><div class="progress-track"><div class="progress-fill" id="conn-cache-bar"></div></div></div>
+            </div>
+          </article>
         </div>
       </section>
 
       <section class="page" id="page-history">
-        <div class="page-heading"><div><p class="eyebrow" data-i18n="historyTab">HISTORY</p><h1 data-i18n="historyTitle">Session history.</h1><p class="subheading" data-i18n="historySubtitle">Re-run past model configurations or safely terminate and delete records.</p></div><button class="button button-secondary" id="refresh-history" type="button" data-i18n="refresh">Refresh</button></div>
-        <div class="history-list" id="history-list"><div class="panel empty-state"><span>◷</span><p data-i18n="noHistory">No past sessions yet.</p></div></div>
+        <div class="history-stack">
+          <div class="history-stats-grid">
+            <article class="hist-stat-card">
+              <span class="hist-stat-icon hist-stat-icon-lime"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></span>
+              <div class="hist-stat-body">
+                <span class="hist-stat-label" data-i18n="histSessionsLabel">Sessions</span>
+                <b class="hist-stat-value ltr-val" id="hist-stat-sessions">0</b>
+                <small class="hist-stat-sub" id="hist-stat-sessions-sub">—</small>
+              </div>
+            </article>
+            <article class="hist-stat-card">
+              <span class="hist-stat-icon hist-stat-icon-lime"><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg></span>
+              <div class="hist-stat-body">
+                <span class="hist-stat-label" data-i18n="histGpuTimeLabel">Total GPU time</span>
+                <b class="hist-stat-value ltr-val" id="hist-stat-gpu-time">—</b>
+                <small class="hist-stat-sub" id="hist-stat-gpu-time-sub">—</small>
+              </div>
+            </article>
+            <article class="hist-stat-card">
+              <span class="hist-stat-icon hist-stat-icon-lime"><svg class="ico" aria-hidden="true"><use href="#i-gauge"/></svg></span>
+              <div class="hist-stat-body">
+                <span class="hist-stat-label" data-i18n="histEstUnitsLabel">Estimated units</span>
+                <b class="hist-stat-value hist-stat-value-sm ltr-val" id="hist-stat-units">—</b>
+                <small class="hist-stat-sub" id="hist-stat-units-sub" data-i18n="costEstimateNote">Rough est. range · Colab does not report exact units</small>
+              </div>
+            </article>
+            <article class="hist-stat-card">
+              <span class="hist-stat-icon hist-stat-icon-slate"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg></span>
+              <div class="hist-stat-body">
+                <span class="hist-stat-label" data-i18n="tokensGenerated">Tokens generated</span>
+                <b class="hist-stat-value ltr-val" id="hist-stat-tokens">0</b>
+                <small class="hist-stat-sub" id="hist-stat-tokens-sub" data-i18n="histTokensActiveNote">Current session counter</small>
+              </div>
+            </article>
+          </div>
+
+          <article class="panel history-table-panel">
+            <div class="history-toolbar">
+              <div class="history-search-wrap">
+                <svg class="ico ico-sm history-search-ico" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="history-search" type="search" placeholder="Search sessions…" data-i18n-placeholder="searchSessionsPlaceholder" aria-label="Search sessions" autocomplete="off">
+              </div>
+              <div class="history-toolbar-actions">
+                <div class="history-filter-wrap">
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-sliders"/></svg>
+                  <select id="history-status-filter" aria-label="Filter by status">
+                    <option value="all" data-i18n="histAllStatuses">All statuses</option>
+                    <option value="running" data-i18n="running">Running</option>
+                    <option value="stopped" data-i18n="histStatusStopped">Stopped</option>
+                    <option value="error" data-i18n="error">Error</option>
+                    <option value="stale" data-i18n="histStatusExpired">Expired / stale</option>
+                  </select>
+                </div>
+                <button class="button button-secondary btn-sm" id="refresh-history" type="button">
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-refresh"/></svg>
+                  <span data-i18n="refresh">Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="history-table-wrap">
+              <div class="history-table-head" role="row">
+                <button type="button" class="history-sort-btn" id="history-sort-date">
+                  <span data-i18n="histColDate">Date</span>
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-sort"/></svg>
+                </button>
+                <span data-i18n="colModel">MODEL</span>
+                <span data-i18n="gpu">GPU</span>
+                <span data-i18n="histColDuration">Duration</span>
+                <span data-i18n="requestsTitle">Requests</span>
+                <span data-i18n="histColStatus">Status</span>
+                <span class="hist-col-actions" data-i18n="histColActions">Actions</span>
+              </div>
+              <div class="history-table-body" id="history-list">
+                <div class="history-empty-row">
+                  <span class="hist-empty-ico"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg></span>
+                  <p data-i18n="noHistory">No past sessions yet.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="history-table-footer">
+              <span class="history-showing" id="history-showing-text">Showing 0 of 0 sessions</span>
+              <div class="history-pagination" id="history-pagination" hidden>
+                <button type="button" class="button button-secondary btn-xs" id="history-prev-page" data-i18n="prevPage">Previous</button>
+                <span class="history-page-info ltr-val" id="history-page-info">1 / 1</span>
+                <button type="button" class="button button-secondary btn-xs" id="history-next-page" data-i18n="nextPage">Next</button>
+              </div>
+            </div>
+          </article>
+        </div>
       </section>
 
       <section class="page" id="page-notifications">
-        <div class="page-heading"><div><p class="eyebrow" data-i18n="notificationsTab">NOTIFICATIONS</p><h1 data-i18n="notificationsTitle">Notifications.</h1><p class="subheading" data-i18n="notificationsSubtitle">Persistent history of alerts, errors, and session updates.</p></div><div class="history-actions"><button class="button button-secondary" id="notif-mark-read" type="button" data-i18n="markAllRead">Mark all read</button><button class="button button-danger" id="notif-clear" type="button" data-i18n="clearNotifications">Clear</button></div></div>
+        <div class="page-actions"><button class="button button-secondary" id="notif-mark-read" type="button" data-i18n="markAllRead">Mark all read</button><button class="button button-danger" id="notif-clear" type="button" data-i18n="clearNotifications">Clear</button></div>
         <div class="notifications-list" id="notifications-list"><div class="panel empty-state"><span>◔</span><p data-i18n="noNotifications">No notifications yet.</p></div></div>
       </section>
 
       <section class="page" id="page-settings">
-        <div class="page-heading"><div><p class="eyebrow" data-i18n="preferences">PREFERENCES</p><h1 data-i18n="settingsTitle">Settings & authentication.</h1><p class="subheading" data-i18n="settingsSubtitle">Manage Colab access, local cache and interface preferences.</p></div></div>
         <div class="settings-stack">
-          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">▤</div><div><h2 data-i18n="buildCache">llama.cpp build cache</h2><p data-i18n="cacheHelp">Pinned builds download directly inside Colab by default. Your local Docker cache is used only as a fallback if the in-Colab download fails.</p></div><span class="status-pill" id="cache-pill">Not cached</span></div><div class="cache-details"><span data-i18n="cacheLocation">LOCAL CACHE</span><b>/cache/llama-build.tar.gz</b></div><div class="builds-section"><div class="builds-header"><b data-i18n="llamaBuildsTitle">llama.cpp build</b><small data-i18n="llamaBuildsHelp">Optional: pre-download verified pinned builds for Colab T4 and L4 GPUs as an offline fallback.</small></div><div class="builds-list" id="builds-list"><div class="build-row" data-build-card="T4"><div class="build-meta"><div class="build-title"><b>GPU T4 build</b><code>sm75</code></div><small class="build-size">—</small><div class="progress-track build-progress" hidden><div class="progress-fill"></div></div><p class="auth-error-msg build-error" hidden></p></div><div class="build-actions"><span class="status-pill status-idle build-pill">Not downloaded</span><button class="button button-secondary" type="button" data-build-tier="T4" data-i18n="downloadBuild">Download</button></div></div><div class="build-row" data-build-card="L4"><div class="build-meta"><div class="build-title"><b>GPU L4 build</b><code>sm89</code></div><small class="build-size">—</small><div class="progress-track build-progress" hidden><div class="progress-fill"></div></div><p class="auth-error-msg build-error" hidden></p></div><div class="build-actions"><span class="status-pill status-idle build-pill">Not downloaded</span><button class="button button-secondary" type="button" data-build-tier="L4" data-i18n="downloadBuild">Download</button></div></div></div></div><label class="toggle-row"><span><b data-i18n="driveUpload">Optional Google Drive copy</b><small data-i18n="driveHelp">After building, optionally copy the build archive to your Google Drive. This step can be skipped.</small></span><span class="toggle-control"><span class="toggle-state" id="drive-upload-state" data-i18n="stateOff">Off</span><input id="drive-upload" type="checkbox"><i class="toggle" aria-hidden="true"></i></span></label></article>
-          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">◷</div><div><h2 data-i18n="idleAutoStopTitle">Idle auto-stop</h2><p data-i18n="idleAutoStopHelp">Off by default (warn only). When enabled, automatically stops the Colab session after N minutes idle with a visible countdown first.</p></div></div><label class="toggle-row"><span><b data-i18n="idleAutoStopToggle">Auto-stop when idle</b><small data-i18n="idleAutoStopToggleHelp">Uses the existing clean stop path and cancels on any new request</small></span><span class="toggle-control"><span class="toggle-state" id="idle-auto-stop-state" data-i18n="stateOff">Off</span><input id="idle-auto-stop-enabled" type="checkbox"><i class="toggle" aria-hidden="true"></i></span></label><div class="preference-row"><label for="idle-auto-stop-minutes" data-i18n="idleAutoStopMinutes">Idle timeout</label><select id="idle-auto-stop-minutes"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">60 min</option></select></div></article>
-          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">◐</div><div><h2 data-i18n="appearance">Appearance</h2><p data-i18n="appearanceHelp">Choose your preferred language and color theme.</p></div></div><div class="preference-row"><label for="language-select" data-i18n="language">Language</label><select id="language-select"><option value="en">English</option><option value="ar">العربية</option></select></div><div class="preference-row"><label for="theme-select" data-i18n="theme">Theme</label><select id="theme-select"><option value="dark">Dark</option><option value="light">Light</option></select></div></article>
-          <article class="panel about-panel"><div><h2>LocalColab</h2><p data-i18n="aboutText">Independent project. Not affiliated with or endorsed by Google. Personal, interactive use only; not for selling or sharing access.</p></div><span class="license-tag">MIT LICENSE</span></article>
+          <article class="panel settings-card" id="settings-account-card">
+            <div class="settings-card-head">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-user"/></svg>
+              <h2 data-i18n="settingsAccountTitle">Account</h2>
+            </div>
+            <div class="settings-account-row">
+              <div class="settings-account-meta">
+                <span class="settings-g-badge" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg></span>
+                <span class="settings-auth-dot" id="settings-auth-dot" aria-hidden="true"></span>
+                <div class="settings-account-text">
+                  <b id="settings-auth-title" data-i18n="notSignedIn">Not signed in</b>
+                  <small id="settings-auth-sub" data-i18n="authSubtitle">Authorize Google Colab access using the official CLI flow.</small>
+                </div>
+              </div>
+              <div class="settings-account-actions">
+                <button class="button button-primary btn-sm" id="settings-auth-start" type="button">
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-check"/></svg>
+                  <span id="settings-auth-start-label" data-i18n="signInColab">Sign in with Google</span>
+                </button>
+                <button class="button button-danger btn-sm" id="settings-auth-signout" type="button" hidden>
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-logout"/></svg>
+                  <span data-i18n="signOut">Sign out</span>
+                </button>
+              </div>
+            </div>
+            <div class="notice notice-amber settings-inline-notice" id="settings-auth-storage-error" hidden>
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-alert"/></svg>
+              <div><b data-i18n="storageErrorTitle">Token storage error</b><p id="settings-auth-storage-error-text"></p></div>
+            </div>
+            <div class="settings-auth-code-wrap" id="settings-auth-code-wrap" hidden>
+              <label class="field-label" for="settings-auth-code" data-i18n="authCodeLabel">AUTHORIZATION CODE FROM GOOGLE</label>
+              <div class="search-row">
+                <input id="settings-auth-code" type="text" placeholder="Paste authorization code only" autocomplete="off">
+                <button class="button button-secondary" id="settings-auth-submit" type="button" data-i18n="verifyCode">Verify</button>
+              </div>
+            </div>
+            <p class="auth-error-msg" id="settings-auth-error" hidden></p>
+          </article>
+
+          <article class="panel settings-card">
+            <div class="settings-card-head">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-palette"/></svg>
+              <h2 data-i18n="appearance">Appearance</h2>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-text">
+                <b data-i18n="theme">Theme</b>
+                <small data-i18n="settingsThemeSub">Choose how LocalColab looks on this device.</small>
+              </div>
+              <div class="settings-seg-group" role="group" aria-label="Theme">
+                <button type="button" class="settings-seg-btn active" data-settings-theme="dark" aria-pressed="true"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-moon"/></svg><span data-i18n="themeDark">Dark</span></button>
+                <button type="button" class="settings-seg-btn" data-settings-theme="light" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-sun"/></svg><span data-i18n="themeLight">Light</span></button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-text">
+                <b data-i18n="language">Language</b>
+                <small data-i18n="settingsLangSub">Interface language. You can switch at any time.</small>
+              </div>
+              <div class="settings-seg-group" role="group" aria-label="Language">
+                <button type="button" class="settings-seg-btn active" data-settings-lang="en" aria-pressed="true">English</button>
+                <button type="button" class="settings-seg-btn" data-settings-lang="ar" aria-pressed="false">العربية</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel settings-card">
+            <div class="settings-card-head">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-sliders"/></svg>
+              <div>
+                <h2 data-i18n="settingsDefaultsTitle">Session defaults</h2>
+                <p class="settings-card-sub" data-i18n="settingsDefaultsSub">Defaults applied to new sessions. You can override per session.</p>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-text">
+                <b data-i18n="gpuOption">GPU</b>
+                <small data-i18n="gpuOptionHelp">Auto tries T4 then L4; pick T4 or L4 to lock one tier</small>
+              </div>
+              <div class="settings-select-wrap">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg>
+                <select id="settings-gpu-selection" class="settings-select" aria-label="Default GPU">
+                  <option value="AUTO">AUTO (T4 → L4)</option>
+                  <option value="T4">T4</option>
+                  <option value="L4">L4</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-text">
+                <b data-i18n="contextOption">Context</b>
+                <small data-i18n="contextOptionHelp">Token window per session; larger values need more VRAM</small>
+              </div>
+              <div class="settings-select-wrap">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-context"/></svg>
+                <select id="settings-context-size" class="settings-select" aria-label="Default context">
+                  <option value="AUTO">AUTO (dynamic)</option>
+                  <option value="16k">16k</option>
+                  <option value="32k">32k</option>
+                  <option value="64k">64k</option>
+                  <option value="128k">128k</option>
+                  <option value="256k">256k</option>
+                  <option value="500k" data-i18n="notRecommended">500k (not recommended)</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-text">
+                <b data-i18n="parallelOption">Parallel requests</b>
+                <small data-i18n="parallelOptionHelp">Concurrent requests (not context); AUTO scales to fit</small>
+              </div>
+              <div class="settings-select-wrap">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-layers"/></svg>
+                <select id="settings-parallel-requests" class="settings-select" aria-label="Default parallel requests">
+                  <option value="AUTO">AUTO</option>
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="4">4</option>
+                </select>
+              </div>
+            </div>
+            <label class="settings-row settings-toggle-row" for="settings-prompt-caching">
+              <span class="settings-row-text">
+                <b data-i18n="promptCachingOption">Prompt caching</b>
+                <small data-i18n="promptCachingHelp">Reuse KV cache for shared prefixes; speeds up multi-turn and agent loops</small>
+              </span>
+              <span class="toggle-control">
+                <span class="toggle-state is-on" id="settings-prompt-caching-state" data-i18n="stateOn">On</span>
+                <input id="settings-prompt-caching" type="checkbox" checked>
+                <i class="toggle" aria-hidden="true"></i>
+              </span>
+            </label>
+            <label class="settings-row settings-toggle-row" for="idle-auto-stop-enabled">
+              <span class="settings-row-text">
+                <b data-i18n="idleAutoStopTitle">Idle auto-stop</b>
+                <small data-i18n="idleAutoStopToggleHelp">Uses the existing clean stop path and cancels on any new request</small>
+              </span>
+              <span class="toggle-control">
+                <span class="toggle-state" id="idle-auto-stop-state" data-i18n="stateOff">Off</span>
+                <input id="idle-auto-stop-enabled" type="checkbox">
+                <i class="toggle" aria-hidden="true"></i>
+              </span>
+            </label>
+            <div class="settings-row settings-sub-row">
+              <label for="idle-auto-stop-minutes" class="settings-row-text">
+                <b data-i18n="idleAutoStopMinutes">Idle timeout</b>
+              </label>
+              <select id="idle-auto-stop-minutes" class="settings-select settings-select-compact" disabled>
+                <option value="15">15 min</option>
+                <option value="30" selected>30 min</option>
+                <option value="60">60 min</option>
+              </select>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-text">
+                <b data-i18n="notificationsTab">Notifications</b>
+                <small data-i18n="settingsNotifsSub">Persistent history of alerts, errors, and session updates.</small>
+              </div>
+              <button class="button button-secondary btn-sm" type="button" data-tab="notifications">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-bell"/></svg>
+                <span data-i18n="openAlertsBtn">Open alerts</span>
+              </button>
+            </div>
+          </article>
+
+          <article class="panel settings-card">
+            <div class="settings-card-head settings-card-head-split">
+              <div class="settings-card-head-left">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-box"/></svg>
+                <div>
+                  <h2 data-i18n="settingsBuildTitle">Build</h2>
+                  <p class="settings-card-sub" data-i18n="llamaBuildsHelp">Optional: pre-download verified pinned builds for Colab T4 and L4 GPUs as an offline fallback.</p>
+                </div>
+              </div>
+              <span class="status-pill status-idle" id="cache-pill">Not cached</span>
+            </div>
+            <div class="builds-list settings-builds-list" id="builds-list">
+              <div class="build-row settings-build-row" data-build-card="T4">
+                <div class="build-meta">
+                  <div class="build-title"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-terminal"/></svg><b>llama.cpp · GPU T4</b><code class="ltr-val">sm75</code></div>
+                  <small class="build-size ltr-val">—</small>
+                  <div class="progress-track build-progress" hidden><div class="progress-fill"></div></div>
+                  <p class="auth-error-msg build-error" hidden></p>
+                </div>
+                <div class="build-actions">
+                  <span class="status-pill status-idle build-pill">Not downloaded</span>
+                  <button class="button button-primary btn-sm" type="button" data-build-tier="T4" data-i18n="downloadBuild">Download</button>
+                </div>
+              </div>
+              <div class="build-row settings-build-row" data-build-card="L4">
+                <div class="build-meta">
+                  <div class="build-title"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-terminal"/></svg><b>llama.cpp · GPU L4</b><code class="ltr-val">sm89</code></div>
+                  <small class="build-size ltr-val">—</small>
+                  <div class="progress-track build-progress" hidden><div class="progress-fill"></div></div>
+                  <p class="auth-error-msg build-error" hidden></p>
+                </div>
+                <div class="build-actions">
+                  <span class="status-pill status-idle build-pill">Not downloaded</span>
+                  <button class="button button-secondary btn-sm" type="button" data-build-tier="L4" data-i18n="downloadBuild">Download</button>
+                </div>
+              </div>
+            </div>
+            <label class="settings-row settings-toggle-row settings-drive-row" for="drive-upload">
+              <span class="settings-row-text">
+                <b data-i18n="driveUpload">Optional Google Drive copy</b>
+                <small data-i18n="driveHelp">After building, optionally copy the build archive to your Google Drive. This step can be skipped.</small>
+              </span>
+              <span class="toggle-control">
+                <span class="toggle-state" id="drive-upload-state" data-i18n="stateOff">Off</span>
+                <input id="drive-upload" type="checkbox">
+                <i class="toggle" aria-hidden="true"></i>
+              </span>
+            </label>
+            <div class="settings-cache-foot">
+              <span><svg class="ico ico-sm" aria-hidden="true"><use href="#i-drive"/></svg><span data-i18n="cacheSizeLabel">Cache size</span> <b class="ltr-val" id="settings-cache-size">0 MB</b></span>
+              <code class="ltr-val settings-cache-path">/cache/llama-build.tar.gz</code>
+            </div>
+          </article>
+
+          <article class="panel settings-card settings-about-card">
+            <div class="settings-card-head">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-info"/></svg>
+              <h2 data-i18n="settingsAboutTitle">About</h2>
+            </div>
+            <div class="settings-about-row">
+              <div class="settings-about-brand">
+                <span class="settings-about-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#i-logo"/></svg></span>
+                <div>
+                  <div class="settings-about-title"><b class="ltr-val">LocalColab v2.2.0</b><span class="license-tag">MIT LICENSE</span></div>
+                  <p data-i18n="aboutText">Independent project. Not affiliated with or endorsed by Google. Personal, interactive use only; not for selling or sharing access.</p>
+                </div>
+              </div>
+              <div class="settings-security-line">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-shield"/></svg>
+                <span data-i18n="settingsSecurityLine">Security: local-only access, strict CSP, and no credential storage.</span>
+              </div>
+              <a class="button button-secondary btn-sm settings-github-btn" href="https://github.com/ahmed62001/localcolab" target="_blank" rel="noopener noreferrer">
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-github"/></svg>
+                <span data-i18n="githubRepoBtn">GitHub repository</span>
+                <svg class="ico ico-sm ico-flip" aria-hidden="true"><use href="#i-external"/></svg>
+              </a>
+            </div>
+          </article>
         </div>
       </section>
 
-      <footer class="footer"><span>LocalColab <span>·</span> v2.1.2</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
+      <footer class="footer"><span>LocalColab <span>·</span> v2.2.0</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
     </main>
   </div>
   <div class="unlock-overlay" id="admin-unlock" hidden role="dialog" aria-modal="true" aria-labelledby="unlock-title">
@@ -189,6 +1011,6 @@ client = OpenAI(
     </form>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="/assets/app.js?v=2.1.2" defer></script>
+  <script src="/assets/app.js?v=2.2.0" defer></script>
 </body>
 </html>

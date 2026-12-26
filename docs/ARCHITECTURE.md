@@ -16,9 +16,9 @@ The browser talks to the local FastAPI process. Only the `/v1/*` API surface acc
 
 ## Phase status
 
-- Phase 1 — Docker skeleton, health route and UI: implemented; Docker runtime verification depends on a host with Docker Compose.
-- Phase 2 — auth flow, persistent settings and local API key: implemented with process-level tests/mocks; real OAuth not exercised.
-- Phase 3 — remote Agent, model download, build/restore and runtime heuristics: implemented; real GPU/Colab execution not exercised.
-- Phase 4 — private SSH forward and API proxy: implemented with unit/integration mocks; real SSH against Colab not exercised.
+- Phase 1 — Docker skeleton, health route and UI: implemented; Docker build verified.
+- Phase 2 — auth flow, persistent settings and local API key: implemented; verified with process-level tests/mocks and owner live OAuth verification.
+- Phase 3 — remote Agent, model download, build/restore and runtime heuristics: implemented; verified with tests/mocks and owner live T4 end-to-end run (pinned L4 build not yet smoke-tested on a real L4).
+- Phase 4 — private SSH forward and API proxy: implemented; verified with unit/integration mocks and owner live T4 SSH tunnel + Kilo Code requests.
 - Phase 5 — dashboard, bilingual interface, theme, events and monitoring: implemented.
-- Phase 6 — README, MIT placeholder and Docker packaging: implemented; clean Docker build not runnable in the current build environment because Docker is not installed.
+- Phase 6 — README, MIT license and Docker packaging: implemented; MIT copyright set and Docker build verified.

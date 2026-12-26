@@ -144,3 +144,37 @@ def test_recommendations_endpoint(tmp_path):
 
     r_bad = client.get("/api/recommendations?gpu=H100")
     assert r_bad.status_code == 400
+
+
+def test_extended_catalog_has_verified_metadata_and_oversized_entries():
+    assert len(CURATED_MODELS) == 14
+    t4 = get_recommendations_for_tier("T4")
+    l4 = get_recommendations_for_tier("L4")
+
+    assert len(t4["catalog"]) == 14
+    assert len(l4["catalog"]) == 14
+
+    by_repo_t4 = {item["repo_id"]: item for item in t4["catalog"]}
+    by_repo_l4 = {item["repo_id"]: item for item in l4["catalog"]}
+
+    assert "vision" in by_repo_t4["unsloth/gemma-3-4b-it-GGUF"]["categories"]
+    assert "small" in by_repo_t4["unsloth/gemma-3-4b-it-GGUF"]["categories"]
+    assert "small" in by_repo_t4["Qwen/Qwen2.5-3B-Instruct-GGUF"]["categories"]
+
+    mistral_small = "unsloth/Mistral-Small-24B-Instruct-2501-GGUF"
+    assert mistral_small not in {item["repo_id"] for item in t4["items"]}
+    assert by_repo_t4[mistral_small]["fits_gpu"] is False
+    assert by_repo_t4[mistral_small]["fits_t4"] is False
+    assert by_repo_t4[mistral_small]["fits_l4"] is True
+    assert by_repo_l4[mistral_small]["fits_gpu"] is True
+    assert mistral_small in {item["repo_id"] for item in l4["items"]}
+
+    for item in t4["catalog"]:
+        assert item["family"]
+        assert item["badge"]
+        assert item["description"]
+        assert item["categories"]
+        assert item["size_bytes"] > 0
+        assert item["size_gb"] > 0
+        assert "fits_gpu" in item
+        assert "fits_t4" in item and "fits_l4" in item

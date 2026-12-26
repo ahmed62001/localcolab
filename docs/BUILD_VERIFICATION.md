@@ -1,32 +1,32 @@
 # Build and verification report
 
-## Source and safety boundaries
+**Last updated:** 2026-12-25 (verified against `v2.1.2`)
 
-This implementation follows `BUILD_SPEC.md`. No Google account was used, no Colab GPU was provisioned, no model was downloaded, no public tunnel was opened, and nothing was pushed or deployed. Tests use local temporary directories, mock upstream transports and fake CLI/tunnel adapters.
+## Scope and boundaries
 
-## Checks executed in the build environment
+Automated tests in this repository use local temporary directories, mock upstream transports, and fake CLI/tunnel adapters so the test suite can run offline without touching a Google account or consuming Colab compute. Separately, Docker packaging and live Colab operation on a T4 GPU have been verified by the project owner.
 
-| Check | Result |
-|---|---|
-| `PYTHONPATH=backend python -m compileall -q backend tests` | Passed |
-| `PYTHONPATH=backend pytest -q` | 42 passed |
-| `node --check frontend/app.js` | Passed |
-| Compose YAML parse and single-service/loopback defaults | Passed (PyYAML) |
-| Local Uvicorn smoke (`/healthz`, `/`, `/assets/app.js`, `/api/state`) | All returned HTTP 200; API key and generated Base URL verified |
-| Docker image build / Compose up / healthcheck | Not run: Docker Engine / Compose is not installed in the build environment |
-| Real Google OAuth / Colab GPU / remote llama.cpp / SSH | Not run by design; requires the project owner's explicit approval and account |
+## Verification summary
 
-## Implemented workstreams
+| Check | Status | Notes |
+|---|---|---|
+| `PYTHONPATH=backend pytest tests/test_*.py -q` | Passed (203 passed) | Offline unit and integration tests using mocks/fixtures |
+| Docker image build | Verified | Container image build verified |
+| Live end-to-end on Colab **T4** | Verified by owner | Google OAuth, T4 GPU allocation, pinned `llama.cpp` build + GGUF model download inside Colab, `llama-server`, private SSH tunnel with auto-recovery, Kilo Code requests up to ~99k tokens, and prompt-cache hits |
+| Live end-to-end on Colab **L4** | **Not yet smoke-tested** | L4 (`sm89`) `llama.cpp` release build is pinned with SHA-256 verification, but has not yet been smoke-tested on a real L4 GPU |
+| Explicit opt-in GPUs (G4 / A100 / H100) & source builds | Not live-tested | Behind `gpu_tier_attempts_explicit`; source compilation inside Colab has not been run in owner live testing |
 
-- Docker packaging: multi-stage build, a single app service, host loopback publishing by default, named persistent volumes, non-root runtime, healthcheck and restart policy.
-- Colab CLI/auth: pinned official `google-colab-cli==0.8.1`, remote OAuth code flow, owner-only file-backed keyring storage and no password/cookie collection.
-- Agent/model runtime: GPU fallback requests, single GGUF download in Colab, llama.cpp build/restore and local build-archive cache, optional Drive copy, automatic concurrency/context heuristics.
-- Private tunnel/API: OpenSSH local forwarding through `colab ssh --proxy-mode`; authenticated `/v1/models` and `/v1/chat/completions` endpoints.
-- UI/monitoring: Arabic/English, RTL/LTR, light/dark, model picker, connection details, state dashboard, event stream, logs and recovery controls.
-- Security: constant-time API-key comparison, input validation, owner-only files, secret redaction, loopback defaults, trusted Host/Origin guard and no public tunnel.
+## Implemented components
 
-## Not independently verified
+- **Docker packaging:** multi-stage build, single `localcolab` service, loopback port binding (`127.0.0.1:8765`) by default, named persistent volumes (`/data`, `/cache`, `/home/localcolab/.config`), non-root runtime, healthcheck, and restart policy.
+- **Colab CLI and authentication:** pinned official `google-colab-cli==0.8.1`, remote OAuth authorization-code flow, owner-only file-backed keyring storage (`0600` token file in `0700` directory), and no password/cookie collection.
+- **Agent and model runtime:** GPU fallback requests, single GGUF download inside Colab, verified per-arch local build cache, pinned SHA-256-verified T4 (`sm75`) / L4 (`sm89`) release acquisition, optional Drive copy, and automatic concurrency/context selection.
+- **Private tunnel and OpenAI-compatible API:** OpenSSH local forwarding through `colab ssh --proxy-mode` with auto-recovery, plus authenticated `/v1/models` and `/v1/chat/completions` endpoints.
+- **UI and monitoring:** Arabic/English (RTL/LTR), light/dark themes, Hugging Face model picker, connection details, state dashboard, event stream, live logs, session history, notifications, and recovery controls.
+- **Security:** constant-time API-key comparison, input validation, owner-only permissions, secret redaction, loopback defaults, Host/Origin validation, optional `LOCALCOLAB_ADMIN_TOKEN`, and no public tunnel.
 
-The Docker build still needs to be run on a machine with Docker and network access. The exact behavior of Google OAuth, accelerator entitlements, CUDA compilation, Colab-side `llama-server` flags, Drive authorization and SSH ProxyCommand must be validated by the project owner in a real account before relying on this for production use. The in-Colab quant/context/concurrency selection is heuristic and can fail for some model architectures or quantization layouts.
+## Known verification gaps and notes
 
-The app intentionally targets personal, interactive use only. It is not a hosted multi-user service and is not an official Google product.
+- **L4 (`sm89`) hardware gap:** the pinned L4 build has not yet been smoke-tested on a real Colab L4 runtime.
+- **Heuristics and non-T4 GPUs:** in-Colab quantization, context, and concurrency selection is heuristic and can behave differently depending on model architecture, KV-cache layout, or runtime libraries; G4/A100/H100 source builds remain unverified on live hardware.
+- **Intended use:** LocalColab targets personal, interactive use only. It is not a hosted multi-user service and is not an official Google product.

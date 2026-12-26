@@ -316,16 +316,8 @@ async def models(request: Request):
             _release_v1_slot()
 
 
-@router.post("/chat/completions")
-async def chat_completions(request: Request):
-    body = await _read_bounded_body(request, settings.max_request_bytes)
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=400, detail="Request body must be valid JSON.") from None
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
-
+async def forward_chat_completion_payload(request: Request, payload: dict) -> JSONResponse | StreamingResponse:
+    """Forward a validated chat completion JSON payload through the active Colab tunnel gateway."""
     streaming = bool(payload.get("stream"))
     prompt_caching = bool(request.app.state.store.get("settings", "prompt_caching", default=True))
     upstream_body = _prepare_upstream_payload(payload, streaming, cache_prompt=prompt_caching)
@@ -381,12 +373,14 @@ async def chat_completions(request: Request):
         async def iterator() -> AsyncIterator[bytes]:
             output_chars = 0
             completed = False
+            disconnected = False
             sse_buf = b""
             captured_usage: dict | None = None
             captured_timings: dict | None = None
             try:
                 async for chunk in active_response.aiter_bytes():
                     if await request.is_disconnected():
+                        disconnected = True
                         break
                     output_chars += len(chunk)
                     sse_buf += chunk
@@ -406,7 +400,7 @@ async def chat_completions(request: Request):
                                 except (ValueError, TypeError):
                                     pass
                     yield chunk
-                completed = True
+                completed = not disconnected
             except (asyncio.CancelledError, GeneratorExit):
                 raise
             except (httpx.HTTPError, OSError) as exc:
@@ -473,3 +467,93 @@ async def chat_completions(request: Request):
             await client.aclose()
         if acquired:
             _release_v1_slot()
+
+
+def _validate_playground_payload(request: Request, payload: dict) -> dict:
+    """Strictly validate Playground chat input (text-only messages, bounded params, no attachments)."""
+    for forbidden in ("images", "attachments", "files"):
+        if forbidden in payload:
+            raise HTTPException(status_code=400, detail="Image and file attachments are not supported in Playground.")
+
+    raw_messages = payload.get("messages")
+    if not isinstance(raw_messages, list) or not (1 <= len(raw_messages) <= 200):
+        raise HTTPException(status_code=400, detail="Messages must be a list containing between 1 and 200 entries.")
+
+    clean_messages: list[dict[str, str]] = []
+    allowed_roles = {"system", "user", "assistant"}
+    for item in raw_messages:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=400, detail="Each message must be an object with role and content.")
+        role = item.get("role")
+        content = item.get("content")
+        if role not in allowed_roles:
+            raise HTTPException(status_code=400, detail="Message role must be system, user, or assistant.")
+        if not isinstance(content, str):
+            raise HTTPException(status_code=400, detail="Message content must be plain text.")
+        clean_messages.append({"role": role, "content": content})
+
+    if not clean_messages[-1]["content"].strip():
+        raise HTTPException(status_code=400, detail="The last message cannot be empty.")
+
+    repo_id = str(request.app.state.store.get("session", "repo_id") or "").strip()
+    default_model = repo_id.split("/")[-1] if repo_id else "local-model"
+    raw_model = payload.get("model")
+    if raw_model is None:
+        model = default_model
+    elif isinstance(raw_model, str) and raw_model.strip() and len(raw_model.strip()) <= 194:
+        model = raw_model.strip()
+    else:
+        raise HTTPException(status_code=400, detail="Invalid model identifier.")
+
+    clean_payload: dict = {
+        "model": model,
+        "messages": clean_messages,
+        "stream": bool(payload.get("stream", True)),
+    }
+
+    if "temperature" in payload and payload["temperature"] is not None:
+        temp = payload["temperature"]
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not (0.0 <= float(temp) <= 2.0):
+            raise HTTPException(status_code=400, detail="temperature must be a number between 0 and 2.")
+        clean_payload["temperature"] = float(temp)
+
+    if "top_p" in payload and payload["top_p"] is not None:
+        top_p = payload["top_p"]
+        if isinstance(top_p, bool) or not isinstance(top_p, (int, float)) or not (0.0 < float(top_p) <= 1.0):
+            raise HTTPException(status_code=400, detail="top_p must be a number greater than 0 and at most 1.")
+        clean_payload["top_p"] = float(top_p)
+
+    if "max_tokens" in payload and payload["max_tokens"] is not None:
+        mt = payload["max_tokens"]
+        if isinstance(mt, bool) or not isinstance(mt, int) or not (1 <= mt <= 32768):
+            raise HTTPException(status_code=400, detail="max_tokens must be an integer between 1 and 32768.")
+        clean_payload["max_tokens"] = mt
+
+    return clean_payload
+
+
+async def playground_chat_completions(request: Request) -> JSONResponse | StreamingResponse:
+    """Admin-authenticated Playground proxy; never exposes /v1 API keys or persists/logs prompt text."""
+    body = await _read_bounded_body(request, settings.max_request_bytes)
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Request body must be valid JSON.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+
+    clean_payload = _validate_playground_payload(request, payload)
+    return await forward_chat_completion_payload(request, clean_payload)
+
+
+@router.post("/chat/completions")
+async def chat_completions(request: Request):
+    body = await _read_bounded_body(request, settings.max_request_bytes)
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Request body must be valid JSON.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+
+    return await forward_chat_completion_payload(request, payload)

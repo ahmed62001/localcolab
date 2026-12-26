@@ -189,5 +189,5 @@ def test_container_dns_options_and_version_labels_preserved():
     assert "single-request-reopen" in compose
     assert "timeout:2" in compose
     assert "attempts:3" in compose
-    assert "image: localcolab:2.1.2" in compose
-    assert 'version="2.1.2"' in main_py
+    assert "image: localcolab:2.2.0" in compose
+    assert 'version="2.2.0"' in main_py

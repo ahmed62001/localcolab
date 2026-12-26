@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.api.openai import router as openai_router
+from app.api.openai import playground_chat_completions, router as openai_router
 from app.colab.auth import AuthManager
 from app.colab.cli import ColabCLI
 from app.config import ensure_directories, settings
@@ -341,7 +341,7 @@ async def lifespan(app: FastAPI):
         await auth.cancel()
 
 
-app = FastAPI(title="LocalColab", version="2.1.2", lifespan=lifespan)
+app = FastAPI(title="LocalColab", version="2.2.0", lifespan=lifespan)
 allowed_hosts = _parse_allowed_hosts()
 app.add_middleware(LocalAccessGuard, allowed_hosts=allowed_hosts)
 app.include_router(openai_router)
@@ -629,6 +629,11 @@ async def session_restart(request: Request):
 @app.post("/api/key/rotate", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
 async def rotate_key(request: Request):
     return {"api_key": request.app.state.store.rotate_api_key()}
+
+
+@app.post("/api/playground/chat", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
+async def playground_chat(request: Request):
+    return await playground_chat_completions(request)
 
 
 @app.patch("/api/settings", dependencies=[Depends(require_admin), Depends(require_csrf_header)])

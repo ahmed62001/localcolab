@@ -232,12 +232,14 @@ def test_single_page_scroll_layout_nav_i18n_and_theme_in_chromium():
     probe_js = (
         (_REPO_ROOT / "frontend" / "app.js").read_text("utf-8")
         + "\nwindow.addEventListener('load',()=>{setTimeout(()=>{"
-        + "const sections=['dashboard','auth','model','connection','history','notifications','settings'];"
-        + "const displays=Object.fromEntries(sections.map(s=>[s,getComputedStyle($('page-'+s)).display]));"
+        + "const sections=['dashboard','model','session','playground','connection','history','settings','auth','notifications'];"
+        + "const initialDisplays=Object.fromEntries(sections.map(s=>[s,getComputedStyle($('page-'+s)).display]));"
         + "const navBtn=document.querySelector('.nav-item[data-tab=\"connection\"]');"
         + "navBtn.click();"
+        + "const afterDisplays=Object.fromEntries(sections.map(s=>[s,getComputedStyle($('page-'+s)).display]));"
         + "const afterClickActive=navBtn.classList.contains('active');"
         + "const afterClickTitle=$('page-title').textContent;"
+        + "const afterHash=location.hash;"
         + "applyLanguage('ar');"
         + "const arDir=document.documentElement.dir;"
         + "const arTitle=$('page-title').textContent;"
@@ -245,7 +247,7 @@ def test_single_page_scroll_layout_nav_i18n_and_theme_in_chromium():
         + "applyTheme('light');"
         + "const lightTheme=document.documentElement.dataset.theme;"
         + "applyTheme('dark');"
-        + "document.body.dataset.spa=JSON.stringify({displays,afterClickActive,afterClickTitle,arDir,arTitle,lightTheme});"
+        + "document.body.dataset.spa=JSON.stringify({initialDisplays,afterDisplays,afterClickActive,afterClickTitle,afterHash,arDir,arTitle,lightTheme});"
         + "},150);});"
     )
 
@@ -291,9 +293,13 @@ def test_single_page_scroll_layout_nav_i18n_and_theme_in_chromium():
     m = re.search(r'data-spa="([^"]+)"', proc.stdout)
     assert m, "spa probe missing"
     spa = json.loads(html_lib.unescape(m.group(1)))
-    assert all(v != "none" for v in spa["displays"].values()), spa["displays"]
+    assert spa["initialDisplays"]["dashboard"] != "none"
+    assert all(v == "none" for k, v in spa["initialDisplays"].items() if k != "dashboard"), spa["initialDisplays"]
+    assert spa["afterDisplays"]["connection"] != "none"
+    assert all(v == "none" for k, v in spa["afterDisplays"].items() if k != "connection"), spa["afterDisplays"]
     assert spa["afterClickActive"] is True
     assert spa["afterClickTitle"] == "Connection"
+    assert spa["afterHash"] == "#connection"
     assert spa["arDir"] == "rtl"
     assert spa["arTitle"] == "الاتصال"
     assert spa["lightTheme"] == "light"

@@ -138,11 +138,11 @@ uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 
 ## Build verification
 
-See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the test report and the checks that still require a Docker-enabled machine and the project owner's explicit Colab approval. The original build specification is preserved in [`docs/BUILD_SPEC.md`](docs/BUILD_SPEC.md).
+See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the current test and verification report (203 automated tests, Docker build verified, owner live T4 end-to-end verified; pinned L4 build not yet smoke-tested on a real L4). The original build specification is preserved in [`docs/BUILD_SPEC.md`](docs/BUILD_SPEC.md).
 
 ## Known v1 limitations
 
-- A live end-to-end test against a real Colab account is intentionally not performed in this build. First-run authentication, GPU entitlement/capacity, CUDA compilation and Colab SSH access must be verified by the project owner in their own account.
+- Live end-to-end operation has been verified by the owner on a Colab T4 runtime (OAuth, GPU allocation, pinned build and model download, `llama-server`, SSH tunnel auto-recovery, and Kilo Code requests up to ~99k tokens with prompt-cache hits). The pinned L4 (`sm89`) build and explicit opt-in GPUs (G4/A100/H100) have not yet been smoke-tested on real hardware.
 - The automatic GPU order and VRAM/context rules are heuristics; actual model fit depends on architecture, quantization, KV-cache settings and runtime libraries.
 - Streaming token counts are estimates when the upstream server does not return usage data.
 - Optional Drive upload uses Colab's Drive mount flow; it depends on the interactive authorization behavior exposed by the Colab runtime.
@@ -150,4 +150,4 @@ See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the test repo
 
 ## License
 
-MIT. Replace the `[YEAR] [COPYRIGHT HOLDER]` placeholder in `LICENSE` before publishing or redistributing a release.
+MIT. See [`LICENSE`](LICENSE).
