@@ -4,6 +4,17 @@
 
 > **Personal, interactive use only. Do not sell or share access to your Colab-backed endpoint.** LocalColab intentionally has no public tunnel. Its UI and API are published to the host loopback interface only by default.
 
+## Screenshots
+
+### Dashboard
+![LocalColab Dashboard](docs/screenshots/dashboard.png)
+
+### Model
+![LocalColab Model Selection](docs/screenshots/model.png)
+
+### Playground
+![LocalColab Playground](docs/screenshots/playground.png)
+
 ## Quick start
 
 Requirements: Docker Engine and the Docker Compose plugin.
