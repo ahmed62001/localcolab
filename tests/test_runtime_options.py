@@ -37,29 +37,34 @@ def test_state_store_defaults_are_auto(tmp_path):
     assert store.get("settings", "parallel_requests") == "AUTO"
 
 
-def test_manual_gpu_selection_tries_only_selected_gpu(tmp_path):
-    for chosen in ("T4", "L4"):
+def test_manual_gpu_selection_steps_down_explicit_chain(tmp_path):
+    expected_chains = {
+        "A100": ["A100", "L4", "T4"],
+        "L4": ["L4", "T4"],
+        "T4": ["T4"],
+    }
+    for chosen, expected_chain in expected_chains.items():
         store = StateStore(tmp_path / f"state-{chosen}.json")
         store.update("settings", {"gpu_selection": chosen})
-        cli = _FakeCLI([1])
+        cli = _FakeCLI([1] * len(expected_chain))
         manager = SessionManager(cli, object(), object(), store, EventBus())
         with pytest.raises(SessionError):
             asyncio.run(manager._create_gpu_session())
-        assert cli.gpus == [chosen]
+        assert cli.gpus == expected_chain
 
 
 def test_auto_gpu_never_includes_explicit_tiers_without_flag(tmp_path):
     store = StateStore(tmp_path / "state.json")
     store.update("settings", {
         "gpu_selection": "AUTO",
-        "gpu_tier_attempts": "G4,A100,H100",
+        "gpu_tier_attempts": "G4,H100",
         "gpu_tier_attempts_explicit": False,
     })
-    cli = _FakeCLI([1, 1])
+    cli = _FakeCLI([1, 1, 1])
     manager = SessionManager(cli, object(), object(), store, EventBus())
     with pytest.raises(SessionError):
         asyncio.run(manager._create_gpu_session())
-    assert cli.gpus == ["T4", "L4"]
+    assert cli.gpus == ["A100", "L4", "T4"]
 
 
 def test_script_builder_embeds_context_and_parallel(tmp_path, monkeypatch):
@@ -106,14 +111,14 @@ def test_choose_runtime_auto_and_manual_overrides(tmp_path):
     assert auto_ctx // auto_parallel == 131072
 
     # T4 (15 GB) with ~5.5 GB non-GGUF file: conservative q8_0 68 KB/token fallback
-    # budget = 15.0 - 5.5 - 0.75 - 0.75 = 8.0 GiB -> ~123361 raw -> 98304 tokens x 1 slot
+    # budget = 15.0 - 5.5 - 0.75 - 0.75 = 8.0 GiB -> ~123361 raw -> 98304 base + 4096 headroom = 102400 tokens x 1 slot
     t4_model = tmp_path / "model-9b.gguf"
     with t4_model.open("wb") as fh:
         fh.seek(int(5.5 * GiB) - 1)
         fh.write(b"\0")
     t4_parallel, t4_ctx, _ = auto_fn(t4_model, 15.0, 14.5)
     assert t4_parallel == 1
-    assert t4_ctx == 98304
+    assert t4_ctx == 102400
     assert t4_ctx // t4_parallel >= 32768
 
     # L4 (24 GB) with ~5.5 GB model: scales up vs T4; default Agent preset caps AUTO parallel at 2 slots
@@ -161,6 +166,14 @@ def test_patch_settings_validates_runtime_options(tmp_path):
     assert saved["gpu_selection"] == "L4"
     assert saved["context_size"] == "128k"
     assert saved["parallel_requests"] == "2"
+
+    ok_a100 = client.patch(
+        "/api/settings",
+        headers={"X-LocalColab-Request": "1"},
+        json={"gpu_selection": "A100"},
+    )
+    assert ok_a100.status_code == 200
+    assert ok_a100.json()["settings"]["gpu_selection"] == "A100"
 
     for bad in (
         {"gpu_selection": "H100"},

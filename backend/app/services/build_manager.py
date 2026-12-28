@@ -13,24 +13,85 @@ import httpx
 from app.config import settings
 from app.core.events import EventBus
 
-PINNED_COMMIT = "1579b02545274244eb159d204218d8dfab37baf0"
+PINNED_RELEASE_TAG = "b13514"
+PINNED_COMMIT = "d01252fb5e5a67f1536cf58ee79f45c1c01a7a66"
 
+# Pinned llama.cpp b13514 releases published on ahmed62001/localcolab-builds.
+# Exact size and SHA-256 are verified before use; all three archs are updated together.
 PINNED_RELEASES: dict[str, dict[str, Any]] = {
     "T4": {
         "arch": "sm75",
         "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
-               "llama-v1.1.1-sm75-cuda13.0-1579b025/llama-v1.1.1-sm75-cuda13.0-1579b025.tar.gz",
-        "size": 188585240,
-        "sha256": "c93c58b8a8f2c0efd3b2f06e331c57546daaf303860741a6ebf483775b6a35d5",
+               "llama-b13514-sm75-cuda13.0-d01252fb/llama-b13514-sm75-cuda13.0-d01252fb.tar.gz",
+        "size": 106762412,
+        "sha256": "3bd49493877121006011199deb0d2c6c2d42b340cd2651d5b19c1d96efd34180",
     },
     "L4": {
         "arch": "sm89",
         "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
-               "llama-v1.1.1-sm89-cuda13.0-1579b025/llama-v1.1.1-sm89-cuda13.0-1579b025.tar.gz",
-        "size": 179289957,
-        "sha256": "d04e28a9d6d08e5fa3b1ed1e727273c91d18d5608621b1cbb339009f90f61bef",
+               "llama-b13514-sm89-cuda13.0-d01252fb/llama-b13514-sm89-cuda13.0-d01252fb.tar.gz",
+        "size": 103047613,
+        "sha256": "cccd216fd5cf5c68162d5acdcd8e799e1c4efff5f3f0b61d710dd7e40f9ae181",
+    },
+    "A100": {
+        "arch": "sm80",
+        "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
+               "llama-b13514-sm80-cuda13.0-d01252fb/llama-b13514-sm80-cuda13.0-d01252fb.tar.gz",
+        "size": 106287749,
+        "sha256": "a5b53b995406a9103208833061fe72aa53e0da5907c727e50bd19e4983c05634",
     },
 }
+
+_EXPECTED_TIER_ARCHS = {"T4": "sm75", "L4": "sm89", "A100": "sm80"}
+
+
+def _validate_pinned_releases(
+    releases: dict[str, dict[str, Any]],
+    commit: str,
+    tag: str,
+) -> None:
+    if set(releases.keys()) != set(_EXPECTED_TIER_ARCHS.keys()):
+        raise RuntimeError(
+            f"PINNED_RELEASES must define exactly {sorted(_EXPECTED_TIER_ARCHS.keys())}, "
+            f"got {sorted(releases.keys())}."
+        )
+    short_commit = (commit or "").strip().lower()[:8]
+    if len(short_commit) != 8 or not all(ch in "0123456789abcdef" for ch in short_commit):
+        raise RuntimeError(f"Invalid PINNED_COMMIT value: {commit!r}.")
+    if not tag or not isinstance(tag, str):
+        raise RuntimeError(f"Invalid PINNED_RELEASE_TAG value: {tag!r}.")
+    for tier, expected_arch in _EXPECTED_TIER_ARCHS.items():
+        info = releases[tier]
+        if not isinstance(info, dict):
+            raise RuntimeError(f"PINNED_RELEASES[{tier!r}] must be a dict.")
+        arch = info.get("arch")
+        if arch != expected_arch:
+            raise RuntimeError(
+                f"PINNED_RELEASES[{tier!r}]['arch'] must be {expected_arch!r}, got {arch!r}."
+            )
+        expected_id = f"llama-{tag}-{expected_arch}-cuda13.0-{short_commit}"
+        url = info.get("url")
+        if not isinstance(url, str) or expected_id not in url:
+            raise RuntimeError(
+                f"PINNED_RELEASES[{tier!r}]['url'] must reference {expected_id!r}, got {url!r}."
+            )
+        size = info.get("size")
+        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+            raise RuntimeError(
+                f"PINNED_RELEASES[{tier!r}]['size'] must be a positive int, got {size!r}."
+            )
+        sha256 = info.get("sha256")
+        if (
+            not isinstance(sha256, str)
+            or len(sha256) != 64
+            or not all(ch in "0123456789abcdef" for ch in sha256)
+        ):
+            raise RuntimeError(
+                f"PINNED_RELEASES[{tier!r}]['sha256'] must be 64 lowercase hex chars, got {sha256!r}."
+            )
+
+
+_validate_pinned_releases(PINNED_RELEASES, PINNED_COMMIT, PINNED_RELEASE_TAG)
 
 
 def _sha256_file(path: Path) -> str:
@@ -121,7 +182,7 @@ class BuildManager:
 
     def get_build_statuses(self) -> list[dict[str, Any]]:
         statuses: list[dict[str, Any]] = []
-        for tier in ("T4", "L4"):
+        for tier in ("T4", "L4", "A100"):
             info = PINNED_RELEASES[tier]
             arch = info["arch"]
             archive, sha_file, _ = cache_paths_for_arch(arch)
@@ -150,7 +211,7 @@ class BuildManager:
     async def download_pinned_build(self, tier: str, events: EventBus) -> dict[str, Any]:
         norm_tier = (tier or "").strip().upper()
         if norm_tier not in PINNED_RELEASES:
-            raise ValueError(f"Unsupported build tier: {tier!r}. Expected 'T4' or 'L4'.")
+            raise ValueError(f"Unsupported build tier: {tier!r}. Expected 'T4', 'L4', or 'A100'.")
         if self._downloading.get(norm_tier):
             raise RuntimeError(f"Pinned {norm_tier} build download is already in progress.")
 

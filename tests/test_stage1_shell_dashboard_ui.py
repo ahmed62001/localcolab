@@ -329,9 +329,9 @@ def test_stage1_shell_and_dashboard_in_chromium():
                 appendLog('LocalColab session started', 'info');
                 appendLog('Model verified SHA256 OK', 'success');
                 appendLog('High VRAM warning test', 'warning');
-                document.querySelector('[data-metrics-window="60"]').click();
-                const win1mActive = document.querySelector('[data-metrics-window="60"]').classList.contains('active');
-                document.querySelector('[data-metrics-window="300"]').click();
+                const rangeBtns = document.querySelectorAll('[data-metrics-window]').length;
+                const segGroup = document.querySelector('.metrics-panel .seg-group');
+                const metricsHeaderText = document.querySelector('.metrics-panel .panel-header')?.textContent || '';
                 const countBeforeFilter = document.getElementById('log-count').textContent;
                 const filterInput = document.getElementById('log-filter');
                 filterInput.value = 'SHA256';
@@ -372,7 +372,9 @@ def test_stage1_shell_and_dashboard_in_chromium():
                     callout: document.getElementById('metrics-callout').textContent,
                     livePill: document.getElementById('metrics-live-pill').textContent,
                     gridLines: document.querySelectorAll('#metrics-grid line').length,
-                    win1mActive,
+                    rangeBtns,
+                    hasSegGroup: !!segGroup,
+                    metricsHeaderText,
                     countBeforeFilter,
                     countFiltered,
                     visibleLogLines,
@@ -402,7 +404,11 @@ def test_stage1_shell_and_dashboard_in_chromium():
             assert live_check["callout"] == "14.8 tok/s"
             assert "Live" in live_check["livePill"]
             assert live_check["gridLines"] >= 5
-            assert live_check["win1mActive"] is True
+            assert live_check["rangeBtns"] == 0
+            assert live_check["hasSegGroup"] is False
+            assert "1m" not in live_check["metricsHeaderText"]
+            assert "5m" not in live_check["metricsHeaderText"]
+            assert "1h" not in live_check["metricsHeaderText"]
             assert "3" in live_check["countBeforeFilter"]
             assert "1/3" in live_check["countFiltered"] and live_check["visibleLogLines"] == 1
             assert live_check["cardOverlap"] is False

@@ -9,7 +9,11 @@ RECOMMENDATIONS_VERIFIED_DATE = "2026-12-22"
 GPU_TIER_VRAM_GB: dict[str, float] = {
     "T4": 15.0,
     "L4": 24.0,
+    "A100": 40.0,
 }
+
+GPU_FALLBACK_CHAIN: tuple[str, ...] = ("A100", "L4", "T4")
+MIN_FIT_CONTEXT_TOKENS = 8192
 
 # Constants kept aligned with backend/app/agent/bootstrap_template.py dynamic sizing math.
 COMPUTE_BUFFER_GB = 0.75
@@ -36,9 +40,11 @@ CURATED_MODELS: list[dict[str, Any]] = [
         "tag": "agent",
         "family": "Qwen",
         "badge": "Q3",
-        "categories": ["coding", "chat"],
+        "categories": ["coding", "chat", "vision"],
         "traits": "Hybrid · Long context",
         "description": "Hybrid attention architecture with strong reasoning, coding, and long-context chat.",
+        "mmproj_filename": "mmproj-F16.gguf",
+        "mmproj_size_bytes": 918166080,
         "layers": 32,
         "kv_heads": 4,
         "k_head_dim": 256,
@@ -96,6 +102,8 @@ CURATED_MODELS: list[dict[str, Any]] = [
         "categories": ["chat", "vision", "small"],
         "traits": "Light · Multimodal",
         "description": "Lightweight multimodal-ready Google model for fast chat and low VRAM headroom.",
+        "mmproj_filename": "mmproj-BF16.gguf",
+        "mmproj_size_bytes": 851251328,
         "layers": 34,
         "kv_heads": 4,
         "k_head_dim": 256,
@@ -245,9 +253,11 @@ CURATED_MODELS: list[dict[str, Any]] = [
         "tag": "agent",
         "family": "Qwen",
         "badge": "Q3",
-        "categories": ["coding", "chat"],
+        "categories": ["coding", "chat", "vision"],
         "traits": "Hybrid · L4",
         "description": "High-capacity hybrid Qwen3.5 model designed for L4 long-context agent workflows.",
+        "mmproj_filename": "mmproj-F16.gguf",
+        "mmproj_size_bytes": 927607040,
         "layers": 64,
         "kv_heads": 4,
         "k_head_dim": 256,
@@ -335,7 +345,9 @@ def estimate_model_fit(
     if size_bytes <= 0:
         return None
     size_gb = size_bytes / (1024 ** 3)
-    budget_gb = float(tier_vram_gb) - size_gb - COMPUTE_BUFFER_GB - SAFETY_MARGIN_GB
+    mmproj_bytes = int(entry.get("mmproj_size_bytes") or 0) if entry.get("mmproj_filename") else 0
+    mmproj_gb = mmproj_bytes / (1024 ** 3) if mmproj_bytes > 0 else 0.0
+    budget_gb = float(tier_vram_gb) - size_gb - mmproj_gb - COMPUTE_BUFFER_GB - SAFETY_MARGIN_GB
     if budget_gb <= 0:
         return None
 
@@ -361,6 +373,7 @@ def estimate_model_fit(
     expected_parallel = _select_auto_parallel(expected_context)
     return {
         "size_gb": round(size_gb, 2),
+        "mmproj_gb": round(mmproj_gb, 2),
         "vram_headroom_gb": round(budget_gb, 2),
         "expected_context": expected_context,
         "expected_parallel": expected_parallel,
@@ -370,8 +383,119 @@ def estimate_model_fit(
     }
 
 
-def _enrich_base_fields(entry: dict[str, Any], fit_t4: dict[str, Any] | None, fit_l4: dict[str, Any] | None) -> dict[str, Any]:
+def resolve_gpu_chain(gpu_selection: str | None) -> list[str]:
+    """Return the explicit descending GPU fallback chain for a user selection."""
+    sel = str(gpu_selection or "AUTO").strip().upper()
+    if sel in GPU_FALLBACK_CHAIN:
+        return list(GPU_FALLBACK_CHAIN[GPU_FALLBACK_CHAIN.index(sel):])
+    return list(GPU_FALLBACK_CHAIN)
+
+
+def _estimate_min_kv_gb(model_gb: float, kv_cache_type: str = DEFAULT_KV_CACHE_TYPE) -> float:
+    """Mirror bootstrap_template.estimate_kv_bytes_per_token_fallback for minimum viable context."""
+    if model_gb <= 2.5:
+        base_f16 = 32_768.0
+    elif model_gb <= 6.5:
+        base_f16 = 131_072.0
+    elif model_gb <= 11.0:
+        base_f16 = 196_608.0
+    else:
+        base_f16 = 262_144.0
+    bpe = float(KV_CACHE_TYPE_BYTES.get(str(kv_cache_type or DEFAULT_KV_CACHE_TYPE).lower(), 2.0))
+    kv_bytes_per_token = base_f16 * (bpe / 2.0)
+    return (kv_bytes_per_token * MIN_FIT_CONTEXT_TOKENS) / (1024 ** 3)
+
+
+def check_model_fits_tier(
+    tier: str,
+    model_size_bytes: int | None,
+    mmproj_size_bytes: int | None = None,
+) -> dict[str, Any]:
+    """Pre-allocation VRAM fit check for model + mmproj + runtime/KV overhead on a GPU tier."""
+    norm_tier = str(tier or "").strip().upper()
+    if norm_tier not in GPU_TIER_VRAM_GB:
+        return {
+            "fits": True,
+            "tier": norm_tier,
+            "tier_vram_gb": None,
+            "required_gb": None,
+            "reason": None,
+        }
+    tier_vram_gb = GPU_TIER_VRAM_GB[norm_tier]
+    if model_size_bytes is None or isinstance(model_size_bytes, bool) or model_size_bytes <= 0:
+        return {
+            "fits": True,
+            "tier": norm_tier,
+            "tier_vram_gb": tier_vram_gb,
+            "required_gb": None,
+            "reason": None,
+        }
+    model_gb = float(model_size_bytes) / (1024 ** 3)
+    mmproj_gb = (
+        float(mmproj_size_bytes) / (1024 ** 3)
+        if (
+            mmproj_size_bytes is not None
+            and not isinstance(mmproj_size_bytes, bool)
+            and mmproj_size_bytes > 0
+        )
+        else 0.0
+    )
+    min_kv_gb = _estimate_min_kv_gb(model_gb)
+    overhead_gb = COMPUTE_BUFFER_GB + SAFETY_MARGIN_GB + min_kv_gb
+    required_gb = model_gb + mmproj_gb + overhead_gb
+    fits = required_gb <= tier_vram_gb
+    reason = None
+    if not fits:
+        mm_part = f" + mmproj {mmproj_gb:.2f} GB" if mmproj_gb > 0 else ""
+        reason = (
+            f"Model ({model_gb:.2f} GB{mm_part}) needs ~{required_gb:.1f} GB VRAM "
+            f"with runtime/KV overhead, exceeding {norm_tier} ({tier_vram_gb:.0f} GB)."
+        )
+    return {
+        "fits": fits,
+        "tier": norm_tier,
+        "tier_vram_gb": tier_vram_gb,
+        "model_gb": round(model_gb, 2),
+        "mmproj_gb": round(mmproj_gb, 2),
+        "required_gb": round(required_gb, 2),
+        "reason": reason,
+    }
+
+
+def lookup_curated_model_sizes(repo_id: str, filename: str) -> tuple[int | None, int | None]:
+    """Return (size_bytes, mmproj_size_bytes) from the curated catalog when matched."""
+    repo_low = str(repo_id or "").strip().lower()
+    file_raw = str(filename or "").strip()
+    file_low = file_raw.lower()
+    for entry in CURATED_MODELS:
+        if entry["repo_id"].lower() != repo_low:
+            continue
+        if file_raw == "__auto__" or entry["filename"].lower() == file_low:
+            size_b = int(entry["size_bytes"]) if entry.get("size_bytes") else None
+            mm_b = int(entry["mmproj_size_bytes"]) if entry.get("mmproj_filename") and entry.get("mmproj_size_bytes") else None
+            return size_b, mm_b
+    return None, None
+
+
+def _enrich_base_fields(
+    entry: dict[str, Any],
+    fit_t4: dict[str, Any] | None,
+    fit_l4: dict[str, Any] | None,
+    fit_a100: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     size_bytes = int(entry["size_bytes"])
+    mmproj_filename = entry.get("mmproj_filename") or None
+    mmproj_size_bytes = (
+        int(entry["mmproj_size_bytes"])
+        if mmproj_filename and entry.get("mmproj_size_bytes")
+        else None
+    )
+    vision = bool(mmproj_filename)
+    mmproj = (
+        {"filename": mmproj_filename, "size_bytes": mmproj_size_bytes}
+        if mmproj_filename
+        else None
+    )
     return {
         "name": entry["name"],
         "repo_id": entry["repo_id"],
@@ -387,6 +511,11 @@ def _enrich_base_fields(entry: dict[str, Any], fit_t4: dict[str, Any] | None, fi
         "native_context": int(entry.get("native_context") or 0),
         "fits_t4": fit_t4 is not None,
         "fits_l4": fit_l4 is not None,
+        "fits_a100": fit_a100 is not None,
+        "vision": vision,
+        "mmproj_filename": mmproj_filename,
+        "mmproj_size_bytes": mmproj_size_bytes,
+        "mmproj": mmproj,
     }
 
 
@@ -399,14 +528,12 @@ def get_recommendations_for_tier(
     """Return curated GGUF models that fit the requested or allocated GPU tier."""
     req_raw = (gpu or "").strip().upper()
     alloc_raw = (allocated_gpu or "").strip().upper()
-    requested_tier = req_raw if req_raw in ("T4", "L4", "AUTO") else (alloc_raw if alloc_raw in ("T4", "L4") else "AUTO")
+    requested_tier = req_raw if req_raw in ("T4", "L4", "A100", "AUTO") else (alloc_raw if alloc_raw in ("T4", "L4", "A100") else "AUTO")
 
-    if requested_tier == "L4":
-        effective_tier = "L4"
-    elif requested_tier == "T4":
-        effective_tier = "T4"
+    if requested_tier in ("A100", "L4", "T4"):
+        effective_tier = requested_tier
     else:
-        effective_tier = "L4" if alloc_raw == "L4" else "T4"
+        effective_tier = alloc_raw if alloc_raw in ("A100", "L4", "T4") else "T4"
 
     vram_gb = GPU_TIER_VRAM_GB[effective_tier]
     source_catalog = CURATED_MODELS if catalog is None else catalog
@@ -416,10 +543,12 @@ def get_recommendations_for_tier(
     for entry in source_catalog:
         fit_t4 = estimate_model_fit(entry, GPU_TIER_VRAM_GB["T4"])
         fit_l4 = estimate_model_fit(entry, GPU_TIER_VRAM_GB["L4"])
-        fit = fit_l4 if effective_tier == "L4" else fit_t4
-        base = _enrich_base_fields(entry, fit_t4, fit_l4)
+        fit_a100 = estimate_model_fit(entry, GPU_TIER_VRAM_GB["A100"])
+        fit = fit_a100 if effective_tier == "A100" else (fit_l4 if effective_tier == "L4" else fit_t4)
+        base = _enrich_base_fields(entry, fit_t4, fit_l4, fit_a100)
         size_gb = round(base["size_bytes"] / (1024 ** 3), 2)
-        vram_pct = round((size_gb / vram_gb) * 100) if vram_gb > 0 else 0
+        mmproj_gb = round((base["mmproj_size_bytes"] or 0) / (1024 ** 3), 2) if base.get("mmproj_filename") else 0.0
+        vram_pct = round(((size_gb + mmproj_gb) / vram_gb) * 100) if vram_gb > 0 else 0
 
         if fit is not None:
             enriched = {
@@ -431,10 +560,11 @@ def get_recommendations_for_tier(
             items.append(enriched)
             full_catalog.append(enriched)
         else:
-            headroom_gb = round(vram_gb - size_gb - COMPUTE_BUFFER_GB - SAFETY_MARGIN_GB, 2)
+            headroom_gb = round(vram_gb - size_gb - mmproj_gb - COMPUTE_BUFFER_GB - SAFETY_MARGIN_GB, 2)
             full_catalog.append({
                 **base,
                 "size_gb": size_gb,
+                "mmproj_gb": mmproj_gb,
                 "vram_headroom_gb": headroom_gb,
                 "expected_context": base["native_context"],
                 "expected_parallel": 0,
@@ -443,7 +573,7 @@ def get_recommendations_for_tier(
                 "fits_gpu": False,
             })
 
-    if effective_tier == "L4":
+    if effective_tier in ("L4", "A100"):
         items.sort(key=lambda item: item["size_bytes"], reverse=True)
 
     return {

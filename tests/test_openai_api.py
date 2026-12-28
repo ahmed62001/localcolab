@@ -196,13 +196,22 @@ def test_non_loopback_host_requires_admin_token_on_startup(tmp_path, monkeypatch
             pass
 
 
+def _app_with_client(app, client: tuple[str, int]):
+    async def _wrapped(scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope = {**scope, "client": client}
+        await app(scope, receive, send)
+
+    return _wrapped
+
+
 def test_admin_header_brute_force_throttled_and_isolated_per_ip(tmp_path, monkeypatch):
     store = StateStore(tmp_path / "state.json")
     monkeypatch.setattr(main_module, "StateStore", lambda: store)
     monkeypatch.setenv("LOCALCOLAB_ADMIN_TOKEN", "test-admin-secret-token-123456")
 
-    with TestClient(main_module.app, base_url="http://127.0.0.1", client=("192.168.1.50", 50000)) as attacker:
-        owner = TestClient(main_module.app, base_url="http://127.0.0.1", client=("192.168.1.10", 50000))
+    with TestClient(_app_with_client(main_module.app, ("192.168.1.50", 50000)), base_url="http://127.0.0.1") as attacker:
+        owner = TestClient(_app_with_client(main_module.app, ("192.168.1.10", 50000)), base_url="http://127.0.0.1")
 
         # Bare unauthenticated requests (no header credentials) return 401 and do not trigger lockout.
         for _ in range(main_module.MAX_AUTH_FAILURES_PER_WINDOW + 3):
@@ -265,7 +274,7 @@ def test_admin_csrf_header_and_ws_failures_share_rate_limit(tmp_path, monkeypatc
     monkeypatch.setattr(main_module, "StateStore", lambda: store)
     monkeypatch.setenv("LOCALCOLAB_ADMIN_TOKEN", "test-admin-secret-token-123456")
 
-    with TestClient(main_module.app, base_url="http://127.0.0.1", client=("192.168.1.77", 50000)) as attacker:
+    with TestClient(_app_with_client(main_module.app, ("192.168.1.77", 50000)), base_url="http://127.0.0.1") as attacker:
         half = main_module.MAX_AUTH_FAILURES_PER_WINDOW // 2
         for i in range(half):
             resp = attacker.post("/api/ui/logout", headers={"Authorization": f"Bearer bad-logout-{i}"})
@@ -349,8 +358,15 @@ def test_upstream_400_context_error_surfaced_verbatim_non_streaming_and_streamin
             headers=headers,
         )
         assert r_non_stream.status_code == 400
-        assert r_non_stream.json()["error"]["message"] == upstream_msg
-        assert r_non_stream.json()["error"]["type"] == "exceed_context_size_error"
+        err_ns = r_non_stream.json()["error"]
+        assert err_ns["code"] == "context_length_exceeded"
+        assert err_ns["type"] == "invalid_request_error"
+        assert err_ns["param"] == "messages"
+        assert err_ns["n_prompt_tokens"] == 18234
+        assert err_ns["n_ctx"] == 16384
+        assert err_ns["upstream_type"] == "exceed_context_size_error"
+        assert "maximum context length is 16384 tokens" in err_ns["message"]
+        assert upstream_msg in err_ns["message"]
 
         r_stream = c.post(
             "/v1/chat/completions",
@@ -358,10 +374,97 @@ def test_upstream_400_context_error_surfaced_verbatim_non_streaming_and_streamin
             headers=headers,
         )
         assert r_stream.status_code == 400
-        assert r_stream.json()["error"]["message"] == upstream_msg
+        err_s = r_stream.json()["error"]
+        assert err_s["code"] == "context_length_exceeded"
+        assert err_s["type"] == "invalid_request_error"
+        assert err_s["param"] == "messages"
+        assert err_s["n_prompt_tokens"] == 18234
+        assert err_s["n_ctx"] == 16384
+        assert "maximum context length is 16384 tokens" in err_s["message"]
+        assert upstream_msg in err_s["message"]
 
         log_messages = [e.get("message", "") for e in c.app.state.events.history if e.get("type") == "log"]
         assert any("HTTP 400" in m and upstream_msg in m for m in log_messages)
+
+
+def test_context_overflow_400_owner_repro_no_trimming_and_non_context_400_untouched(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    owner_msg = "request (65612 tokens) exceeds the available context size (65536 tokens), try increasing it"
+    captured_messages: list[list[dict]] = []
+    mode = {"value": "json_overflow"}
+
+    async def fake_upstream(request):
+        def handler(req):
+            body = json.loads(req.content.decode("utf-8"))
+            captured_messages.append(body["messages"])
+            if mode["value"] == "json_overflow":
+                return httpx.Response(400, json={
+                    "error": {
+                        "code": 400,
+                        "message": owner_msg,
+                        "type": "exceed_context_size_error",
+                        "n_prompt_tokens": 65612,
+                        "n_ctx": 65536,
+                    }
+                })
+            if mode["value"] == "plain_text_overflow":
+                return httpx.Response(400, text=owner_msg)
+            return httpx.Response(400, json={
+                "error": {
+                    "code": 400,
+                    "message": "Invalid temperature value: must be >= 0",
+                    "type": "invalid_request_error",
+                }
+            })
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(openai_module, "_upstream", fake_upstream)
+    msgs = [
+        {"role": "system", "content": "system prompt"},
+        {"role": "user", "content": "x" * 200},
+        {"role": "assistant", "content": "reply"},
+        {"role": "user", "content": "follow up"},
+    ]
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.store.replace_session({"status": "running"})
+        headers = {"Authorization": f"Bearer {store.get('api_key')}"}
+
+        for m in ("json_overflow", "plain_text_overflow"):
+            mode["value"] = m
+            for stream_flag in (False, True):
+                resp = c.post(
+                    "/v1/chat/completions",
+                    json={"model": "mock", "messages": msgs, "stream": stream_flag},
+                    headers=headers,
+                )
+                assert resp.status_code == 400
+                err = resp.json()["error"]
+                assert err["code"] == "context_length_exceeded"
+                assert err["type"] == "invalid_request_error"
+                assert err["param"] == "messages"
+                assert err["n_prompt_tokens"] == 65612
+                assert err["n_ctx"] == 65536
+                assert "65536" in err["message"]
+                assert "65612" in err["message"]
+                assert owner_msg in err["message"]
+
+        # Gateway never trims or compresses messages (owner decision)
+        assert len(captured_messages) == 4
+        assert all(sent == msgs for sent in captured_messages)
+
+        # Non-context 400 errors are NOT rewritten to context_length_exceeded
+        mode["value"] = "other_400"
+        other = c.post(
+            "/v1/chat/completions",
+            json={"model": "mock", "messages": msgs, "stream": False},
+            headers=headers,
+        )
+        assert other.status_code == 400
+        other_err = other.json()["error"]
+        assert other_err["code"] == 400
+        assert other_err["code"] != "context_length_exceeded"
+        assert other_err["message"] == "Invalid temperature value: must be >= 0"
 
 
 def test_cancelled_stream_closes_upstream_and_frees_slot(tmp_path, monkeypatch):

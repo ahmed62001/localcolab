@@ -161,22 +161,25 @@ def test_agent_preset_caps_auto_parallel_at_2_slots_and_preserves_chat_and_manua
     assert details_agent["per_slot_context"] == 131072
     assert "Context 131072 x 2 slots (262144 total;" in details_agent["sizing_summary"]
 
-    # 2. Agent AUTO at smaller totals keeps the 65536 comfort floor unchanged
+    # 2. Agent AUTO prefers 1 slot below 262144 (131072 per-slot floor) and caps at 2 slots at 262144
     assert ns_agent["select_auto_parallel"](32768, usage_preset="agent") == 1
     assert ns_agent["select_auto_parallel"](49152, usage_preset="agent") == 1
     assert ns_agent["select_auto_parallel"](65536, usage_preset="agent") == 1
     assert ns_agent["select_auto_parallel"](98304, usage_preset="agent") == 1
-    assert ns_agent["select_auto_parallel"](131072, usage_preset="agent") == 2
-    assert ns_agent["select_auto_parallel"](196608, usage_preset="agent") == 2
+    assert ns_agent["select_auto_parallel"](131072, usage_preset="agent") == 1
+    assert ns_agent["select_auto_parallel"](196608, usage_preset="agent") == 1
     assert ns_agent["select_auto_parallel"](262144, usage_preset="agent") == 2
 
-    # 3. Chat preset AUTO at 262144 total still reaches 4 slots / 65536 per slot
+    # 3. Chat preset AUTO preserves the 65536 per-slot floor (2 slots at 131072/196608, 4 slots at 262144)
     script_chat = runner.AgentScriptBuilder().build(
         "owner/model", "model-Q4_K_M.gguf", False, usage_preset="chat", parallel_requests="AUTO",
     )
     ns_chat: dict = {}
     exec(compile(script_chat.read_text("utf-8"), str(script_chat), "exec"), ns_chat)
     assert ns_chat["CONFIG"]["usage_preset"] == "chat"
+    assert ns_chat["select_auto_parallel"](131072, usage_preset="chat") == 2
+    assert ns_chat["select_auto_parallel"](196608, usage_preset="chat") == 2
+    assert ns_chat["select_auto_parallel"](262144, usage_preset="chat") == 4
 
     details_chat = ns_chat["choose_runtime_details"](small_model, 16.0, 15.0)
     assert details_chat["context"] == 262144

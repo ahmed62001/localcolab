@@ -17,10 +17,12 @@
 
 ## Quick start
 
-Requirements: Docker Engine and the Docker Compose plugin.
+Requirements: Git, Docker Engine, and the Docker Compose plugin.
 
 ```bash
-cp .env.example .env
+git clone https://github.com/ahmed62001/localcolab.git
+cd localcolab
+cp localcolab.env.template .env
 docker compose up --build
 ```
 
@@ -37,10 +39,10 @@ This does **not** stop a running Colab GPU session. Stop the model session from 
 ## UI walkthrough
 
 1. Open **Authentication** and click **Sign in with Google** (*with google not with app*). Approve access on Google's authorization page, then paste only the authorization code — verification runs automatically on paste (with a manual Verify button as fallback). Use **Sign out** when you want to remove the stored token; if a session is running, LocalColab warns before stopping it so no runtime is orphaned.
-2. Open **Model & session**, search Hugging Face or enter a public repository ID. After selecting a model, the search list collapses, GGUF files load automatically (with visible loading/error/retry states), and `Q4_K_M` is pre-selected when available (or the nearest fallback with a notice). If the file exceeds the target GPU VRAM, a warning appears before starting.
-3. Choose **GPU** (`AUTO` T4 → L4, `T4`, or `L4`), **Context** (`AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` — marked *not recommended*), and **Parallel requests** (`AUTO`, `1`, `2`, or `4`). All choices persist with your settings.
-4. Press **Start session** and follow the live progress/logs through GPU provisioning, build restore/build, model download and private SSH forwarding. On the **Dashboard**, use **Copy logs** next to **Clear** to copy the full visible runtime log.
-5. Open **Settings → llama.cpp build** to view status (downloaded, verified, size, architecture) and manually download the pinned **GPU T4 (`sm75`)** or **GPU L4 (`sm89`)** builds into the verified local cache.
+2. Open **Model & session**, search Hugging Face or enter a public repository ID. After selecting a model, the search list collapses, GGUF files load automatically (with visible loading/error/retry states), and `Q4_K_M` is pre-selected when available (or the nearest fallback with a notice). Vision-capable models display a **Vision** marker; when selected, the matching `mmproj` vision projector is automatically downloaded and loaded with `llama-server` (mandatory for vision models). If the file exceeds the target GPU VRAM, a warning appears before starting.
+3. Choose **GPU** (`AUTO` A100 → L4 → T4, `A100` → L4 → T4, `L4` → T4, or `T4` — no lower tier), **Context** (`AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` — marked *not recommended*), and **Parallel requests** (`AUTO`, `1`, `2`, or `4`). Explicit tiers step down on capacity refusal only (one request per tier, never silent; downgrades are shown in Dashboard, Session, and History). All choices persist with your settings.
+4. Press **Start session** and follow the live progress/logs through GPU provisioning, build restore/build, model download and private SSH forwarding. While active, the **Dashboard** displays live instant metrics (speed, prompt/completion/cached tokens, prefill timing), and **Copy logs** next to **Clear** copies the full visible runtime log. Use the built-in **Playground** tab to chat with the model (including image attachments for vision sessions).
+5. Open **Settings → llama.cpp build** to view status (downloaded, verified, size, architecture) and manually pre-download the pinned `b13514` builds for **GPU T4 (`sm75`)**, **GPU L4 (`sm89`)**, or **GPU A100 (`sm80`)** into the verified local cache. **Settings** also includes the optional **Official Colab API provisioning** toggle (off by default).
 6. Open **History** to inspect past sessions (stored in `/data/history.json` without secrets), **Run again** using the exact saved settings, or **Terminate & delete** (stops the runtime first and keeps the record if stop fails).
 7. Open **Notifications** to review all persisted alerts (`/data/notifications.json`, no secrets). Every notification also appears as a larger 5-second toast.
 8. Copy the Base URL and API key from **Connection** into an OpenAI-compatible client.
@@ -51,9 +53,9 @@ A longer walkthrough is available in [`docs/QUICK_WALKTHROUGH.md`](docs/QUICK_WA
 ## How it works
 
 1. The UI starts the official `google-colab-cli` sign-in flow. Google authorization happens on Google's page; LocalColab asks only for the resulting authorization code. It never requests a Google password, browser cookies or session tokens.
-2. You select one public Hugging Face GGUF repository/file.
-3. LocalColab asks the official CLI to provision a supported Colab GPU. It tries available GPU types in sequence and reports the selected runtime.
-4. An Agent script runs inside Colab. It downloads the GGUF file to the Colab VM, obtains `llama.cpp` (restores the verified local build cache when its architecture and SHA-256 match; otherwise downloads the pinned, hash-verified release build for T4/L4, or builds the pinned llama.cpp commit for other GPUs), selects runtime concurrency/context heuristically, and starts `llama-server` bound to the remote loopback interface.
+2. You select one public Hugging Face GGUF repository/file (vision-capable models also resolve their matching `mmproj` vision projector automatically).
+3. LocalColab provisions a supported Colab GPU using the fallback chain (`AUTO`: `A100 → L4 → T4`; explicit tiers step down on capacity refusal only, one request per tier, skipping tiers that cannot fit the model before allocation, and stopping immediately on auth/quota errors). By default this uses `google-colab-cli`; optionally, you can enable official Colab API reservation (`colaboratory.googleapis.com`, `DeleteRuntime` stop, proxy-token refresh) in Settings.
+4. An Agent script runs inside Colab. It downloads the GGUF file (and the mandatory `mmproj` projector for vision models) to the Colab VM, obtains `llama.cpp` (restores the verified local build cache when its architecture and SHA-256 match; otherwise downloads the pinned, hash-verified `b13514` release build for T4/L4/A100, or builds the pinned llama.cpp commit for other GPUs), selects runtime concurrency/context heuristically, and starts `llama-server` bound to the remote loopback interface.
 5. The app opens a private local SSH forward using the official CLI's SSH ProxyCommand bridge. No public URL or internet-accessible tunnel is created.
 6. Local tools connect to `http://127.0.0.1:8765/v1` and use the generated local API key.
 
@@ -75,7 +77,7 @@ client = OpenAI(
 Supported endpoints in v1:
 
 - `GET /v1/models`
-- `POST /v1/chat/completions` (including SSE streaming)
+- `POST /v1/chat/completions` (including SSE streaming and OpenAI-format `image_url` inputs for vision models, with image tokens counted in the context budget)
 
 Every `/v1/*` request requires the local API key as `Authorization: Bearer <key>` or `x-api-key`. API-key comparisons use constant-time comparison. The API key is generated on first run and stored in `/data/state.json` with restrictive permissions. It is never baked into the image.
 
@@ -91,13 +93,13 @@ The container entrypoint repairs ownership of `/data`, `/cache`, and `/home/loca
 
 ## Environment variables
 
-Copy `.env.example` to `.env` and adjust only when necessary.
+Copy `localcolab.env.template` to `.env` and adjust only when necessary.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `LOCALCOLAB_BIND_IP` | `127.0.0.1` | Host interface used by Docker port publishing. Keep loopback for local-only access. |
 | `LOCALCOLAB_PORT` | `8765` | Host UI/API port. |
-| `IDLE_WARNING_MINUTES` | `20` | Show an idle warning after this many minutes without requests. Optional idle auto-stop can be enabled in Settings (off by default). |
+| `IDLE_WARNING_MINUTES` | `20` | Show an idle warning after this many minutes without requests. Idle auto-stop is ON by default after 30 minutes for new setups (existing user settings are kept; configurable in Settings). |
 | `LOCALCOLAB_ALLOWED_HOSTS` | `127.0.0.1,localhost,::1` | Exact Host names accepted by the local app. Keep loopback-only by default. |
 | `LOCALCOLAB_ADMIN_TOKEN` | _(empty)_ | Optional admin token protecting management routes. Required (16+ characters) when allowed hosts include non-loopback names. |
 
@@ -107,9 +109,14 @@ Changing `LOCALCOLAB_BIND_IP` to a non-loopback address is an explicit exposure 
 
 - One GGUF model per Colab session.
 - No model cache between sessions; the model downloads onto the Colab VM each time.
-- The `llama.cpp` build acquisition order is: verified local per-arch cache → pinned GitHub release for T4 (`sm75`) / L4 (`sm89`) with exact size + SHA-256 verification → optional Google Drive copy (when enabled) → pinned-commit source build inside Colab for A100/G4/H100 with live cmake progress. A verification mismatch is always a clear error, never a silent fallback.
-- GPU selection supports `AUTO` (T4 then L4), `T4`, or `L4`; context supports `AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` (*not recommended*); parallel requests supports `AUTO`, `1`, `2`, or `4`. `AUTO` concurrency targets four parallel requests and reduces to two or one before lowering context. G4/A100/H100 remain behind the explicit `gpu_tier_attempts_explicit` opt-in only.
-- Idle warnings are informational by default; optional idle auto-stop can be enabled in Settings (off by default) with a visible countdown before cleanly stopping the session.
+- The `llama.cpp` build acquisition order is: verified local per-arch cache → pinned GitHub `b13514` release for T4 (`sm75`) / L4 (`sm89`) / A100 (`sm80`) with exact size + SHA-256 verification → optional Google Drive copy (when enabled) → pinned-commit source build inside Colab for other GPUs (G4/H100) with live cmake progress. A verification mismatch is always a clear error, never a silent fallback.
+- GPU selection and fallback chain: `AUTO` tries `A100 → L4 → T4`; explicit choices step down on capacity refusal only (`A100 → L4 → T4`, `L4 → T4`, `T4` has no lower tier). LocalColab sends one request per tier with no retry loop, skips tiers that cannot fit the model before allocation, stops immediately on auth/quota errors, and shows any downgrade explicitly in Dashboard, Session, and History (EN/AR).
+- Context supports `AUTO`, `16k`, `32k`, `64k`, `128k`, `256k`, or `500k` (*not recommended*); parallel requests supports `AUTO`, `1`, `2`, or `4`. The Agent preset uses a single slot with the full context window (no split into smaller slots), displays any context cap reason in the UI, and returns a clear `400` on context overflow without trimming messages.
+- Vision models display a Vision marker in model views, automatically download and load their matching `mmproj` projector (mandatory for vision sessions), accept OpenAI-format image inputs and Playground image attachments, and include image tokens in the context budget.
+- Live instant metrics (generation speed, prompt/completion/cached tokens, prefill timing) update on the Dashboard while a session is active.
+- Idle auto-stop is **ON by default after 30 minutes** for new installations (existing saved user settings are preserved), with a visible countdown before cleanly stopping the session; any new request cancels the countdown. It can be adjusted or turned off in Settings.
+- **Optional official Colab API provisioning** (off by default in Settings): reserves runtimes via `colaboratory.googleapis.com` (one request per tier, no retries, `DeleteRuntime` stop, proxy-token refresh) for reliable L4/A100 allocation. Only if you enable it, complete this one-time manual Google Cloud setup: (1) choose or create a GCP project and enter its Project ID in Settings, (2) enable `colaboratory.googleapis.com` via Cloud Console or `gcloud services enable colaboratory.googleapis.com --project <PROJECT_ID>`, and (3) ensure your Colab sign-in includes the `colaboratory` scope (sign out and sign in with Google again if prompted). LocalColab never runs GCP setup or authentication silently.
+- `google-colab-cli` is guarded at `>=0.8.0,<1.0.0` with an explicit migration path for `1.0.0` (no silent authentication or initialization).
 - The v1 Hugging Face picker supports public repositories and one GGUF file. Gated/private repositories are not supported.
 - This project does not offer public hosting, multi-user access, billing or access sharing.
 
@@ -126,16 +133,22 @@ LocalColab goes through repeated adversarial security audits prior to releases, 
 - The local SSH private key is stored under the data volume with mode `0600`.
 - The Google Colab OAuth token is stored plaintext in the auth volume (`/home/localcolab/.config`, file mode `0600`); anyone with Docker volume access can read it. Restrict volume access and avoid binding to non-loopback IPs.
 - The app validates Host and browser Origin headers. Keep `LOCALCOLAB_ALLOWED_HOSTS` restricted to exact loopback hosts unless wider access is intentional.
-- The app applies a 4 MiB default request body limit and a bounded upstream request timeout.
+- The app applies a 20 MiB default request body limit (8 MiB per image, up to 8 images per request for vision models) and a bounded upstream request timeout.
 
 ## Development and tests
 
+Requires **Python >=3.12** (matches the Docker `python:3.12-slim-bookworm` runtime; `google-colab-cli==0.8.1` fails to install on Python 3.10/3.11).
+
 ```bash
-python -m venv .venv
+git clone https://github.com/ahmed62001/localcolab.git
+cd localcolab
+python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
-PYTHONPATH=backend pytest -q
+PYTHONPATH=backend pytest -q -rs
 ```
+
+Browser UI tests require a `chromium` binary on `PATH` (for example, `sudo apt install chromium` on Debian/Ubuntu, or `brew install --cask chromium` on macOS). Without `chromium` on `PATH`, those tests are skipped with `chromium not installed`; passing `-rs` to `pytest` displays the skip reasons in the summary instead of hiding them.
 
 Run the backend outside Docker for UI work:
 
@@ -149,15 +162,15 @@ uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8765
 
 ## Build verification
 
-See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the current test and verification report (203 automated tests, Docker build verified, owner live T4 end-to-end verified; pinned L4 build not yet smoke-tested on a real L4). The original build specification is preserved in [`docs/BUILD_SPEC.md`](docs/BUILD_SPEC.md).
+See [`docs/BUILD_VERIFICATION.md`](docs/BUILD_VERIFICATION.md) for the current test and verification report (321 automated tests, Docker build verified, owner live T4 and L4 end-to-end verified; pinned A100 build not yet smoke-tested on real A100 hardware). The original build specification is preserved in [`docs/BUILD_SPEC.md`](docs/BUILD_SPEC.md).
 
 ## Known v1 limitations
 
-- Live end-to-end operation has been verified by the owner on a Colab T4 runtime (OAuth, GPU allocation, pinned build and model download, `llama-server`, SSH tunnel auto-recovery, and Kilo Code requests up to ~99k tokens with prompt-cache hits). The pinned L4 (`sm89`) build and explicit opt-in GPUs (G4/A100/H100) have not yet been smoke-tested on real hardware.
+- Live end-to-end operation has been verified by the owner on Colab **T4** and **L4** runtimes (including L4 provisioning via the optional official Colab API reservation, pinned `b13514` builds, vision GGUF + automatic `mmproj` projector download/run, `llama-server`, SSH tunnel auto-recovery, and Kilo Code / Playground requests). The pinned **A100 (`sm80`)** build and G4/H100 source builds have not yet been smoke-tested on real hardware.
 - The automatic GPU order and VRAM/context rules are heuristics; actual model fit depends on architecture, quantization, KV-cache settings and runtime libraries.
 - Streaming token counts are estimates when the upstream server does not return usage data.
 - Optional Drive upload uses Colab's Drive mount flow; it depends on the interactive authorization behavior exposed by the Colab runtime.
-- Idle auto-stop is opt-in and off by default; unless enabled in Settings, idle warnings do not stop the session automatically.
+- Idle auto-stop is ON by default after 30 minutes for new setups (existing user settings are preserved) and can be adjusted or disabled in Settings.
 
 ## License
 

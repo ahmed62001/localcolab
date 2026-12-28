@@ -21,7 +21,7 @@ _QUANT_RE = re.compile(
     re.IGNORECASE,
 )
 
-_TEXT_FIELDS = ("repo_id", "filename", "error", "gpu_name", "session_name")
+_TEXT_FIELDS = ("repo_id", "filename", "error", "gpu_name", "session_name", "provision_mode", "public_api_runtime_name", "gpu_fallback_summary")
 _ALLOWED_FIELDS = frozenset({
     "id",
     "session_name",
@@ -31,6 +31,10 @@ _ALLOWED_FIELDS = frozenset({
     "gpu_selection",
     "gpu_allocated",
     "gpu_name",
+    "gpu_chain",
+    "gpu_attempts",
+    "gpu_downgraded",
+    "gpu_fallback_summary",
     "context_size",
     "parallel_requests",
     "upload_build_to_drive",
@@ -38,6 +42,9 @@ _ALLOWED_FIELDS = frozenset({
     "ended_at",
     "final_status",
     "error",
+    "vision",
+    "provision_mode",
+    "public_api_runtime_name",
 })
 
 
@@ -51,7 +58,29 @@ def _sanitize_record(raw: dict[str, Any]) -> dict[str, Any]:
     for key, value in raw.items():
         if key not in _ALLOWED_FIELDS:
             continue
-        if key in _TEXT_FIELDS and isinstance(value, str):
+        if key == "gpu_chain":
+            cleaned[key] = (
+                [str(x).strip().upper() for x in value if str(x).strip()]
+                if isinstance(value, list)
+                else []
+            )
+        elif key == "gpu_attempts":
+            items: list[dict[str, Any]] = []
+            if isinstance(value, list):
+                for att in value:
+                    if not isinstance(att, dict):
+                        continue
+                    raw_reason = att.get("reason")
+                    items.append({
+                        "tier": str(att.get("tier") or "").strip().upper(),
+                        "status": str(att.get("status") or "").strip().lower(),
+                        "reason": str(raw_reason).strip() if raw_reason else None,
+                        "message": redact(str(att.get("message") or "")),
+                    })
+            cleaned[key] = items
+        elif key == "gpu_downgraded":
+            cleaned[key] = bool(value)
+        elif key in _TEXT_FIELDS and isinstance(value, str):
             cleaned[key] = redact(value)
         else:
             cleaned[key] = value
@@ -123,6 +152,10 @@ class HistoryStore:
                 "gpu_selection": str(entry.get("gpu_selection") or "AUTO"),
                 "gpu_allocated": entry.get("gpu_allocated"),
                 "gpu_name": entry.get("gpu_name"),
+                "gpu_chain": entry.get("gpu_chain") or [],
+                "gpu_attempts": entry.get("gpu_attempts") or [],
+                "gpu_downgraded": bool(entry.get("gpu_downgraded", False)),
+                "gpu_fallback_summary": entry.get("gpu_fallback_summary"),
                 "context_size": str(entry.get("context_size") or "AUTO"),
                 "parallel_requests": str(entry.get("parallel_requests") or "AUTO"),
                 "upload_build_to_drive": bool(entry.get("upload_build_to_drive", False)),
@@ -130,6 +163,9 @@ class HistoryStore:
                 "ended_at": entry.get("ended_at"),
                 "final_status": str(entry.get("final_status") or "provisioning"),
                 "error": entry.get("error"),
+                "vision": bool(entry.get("vision", False)),
+                "provision_mode": entry.get("provision_mode"),
+                "public_api_runtime_name": entry.get("public_api_runtime_name"),
             }
             sanitized = _sanitize_record(record)
             self._entries.insert(0, sanitized)

@@ -1,20 +1,20 @@
 const $ = (id) => document.getElementById(id);
 const translations = {
   en: {
-    workspace:"WORKSPACE",dashboard:"Dashboard",authTab:"Authentication",authEyebrow:"AUTHENTICATION",model:"Model & session",connection:"Connection",historyTab:"History",notificationsTab:"Notifications",notificationsTitle:"Notifications.",notificationsSubtitle:"Persistent history of alerts, errors, and session updates.",noNotifications:"No notifications yet.",markAllRead:"Mark all read",clearNotifications:"Clear",historyTitle:"Session history.",historySubtitle:"Re-run past model configurations or safely terminate and delete records.",noHistory:"No past sessions yet.",runAgain:"Run again",terminateDelete:"Terminate & delete",terminateConfirm:"Stop any running Colab runtime for this session and delete the history record?",rerunStarted:"Re-running session configuration",historyDeleted:"History record deleted",refresh:"Refresh",settings:"Settings",localOnly:"Local access only",privateTunnel:"Private SSH · No public tunnel",disconnected:"Disconnected",overview:"OVERVIEW",dashTitle:"Your inference workspace.",dashSubtitle:"A private OpenAI-compatible endpoint, powered by a Colab GPU.",newSession:"New session",idleTitle:"Session is idle",idleText:"There have been no recent requests. LocalColab will never stop your Colab session automatically.",sessionStatus:"SESSION STATUS",gpuMemory:"GPU MEMORY",generationSpeed:"GENERATION SPEED",requests:"REQUESTS",tokensProcessed:"tokens processed",avgSpeed:"Recent average",activeSession:"ACTIVE SESSION",runtimeLogs:"Runtime logs",liveActivity:"LIVE ACTIVITY",copyLogs:"Copy logs",logsCopied:"Logs copied to clipboard",logsCopyFailed:"Could not copy logs.",noLogsToCopy:"No logs to copy.",clear:"Clear",noLogs:"Events and runtime messages will appear here.",quickRestart:"Quick restart",stopSession:"Stop session",gpu:"GPU",modelFile:"MODEL FILE",contextLabel:"CONTEXT",started:"STARTED",configure:"CONFIGURE",modelTitle:"Start a Colab session.",modelSubtitle:"Choose a public GGUF model from Hugging Face. The model downloads to Colab, not your device.",chooseModel:"Choose a model",chooseModelHelp:"Search Hugging Face or enter a repository ID.",searchHf:"SEARCH HUGGING FACE",search:"Search",selectedModel:"SELECTED MODEL",changeModel:"Change model",retry:"Retry",loadingFiles:"Loading GGUF files…",orEnterRepo:"OR ENTER REPOSITORY",repoId:"HUGGING FACE REPOSITORY ID",ggufFile:"GGUF FILE",loadFiles:"Load files ↗",selectRepoFirst:"Enter a repository and load its files",publicOnly:"Only public repositories are supported in v1. Choose one GGUF file.",startRuntime:"Start the runtime",runtimeHelp:"LocalColab automatically selects a GPU, quantization-aware setup and context.",autoGpu:"Automatic GPU selection",autoGpuHelp:"Tries supported Colab GPU options with fallbacks",autoParallel:"Automatic concurrency",autoParallelHelp:"Targets 4 requests; reduces to 2 or 1 before context",gpuOption:"GPU",gpuOptionHelp:"Auto tries T4 then L4; pick T4 or L4 to lock one tier",contextOption:"Context",contextOptionHelp:"Token window per session; larger values need more VRAM",parallelOption:"Parallel requests",parallelOptionHelp:"Concurrent requests (not context); AUTO scales to fit",notRecommended:"500k (not recommended)",startSession:"Start session",computeNotice:"Starting a session allocates Google Colab compute. It is never started during setup or testing.",sessionProgress:"SESSION PROGRESS",startupTimeline:"Startup timeline",waitingStart:"Waiting to start…",gpuProvision:"Provision GPU",buildRuntime:"Build / restore llama.cpp",downloadModel:"Download model to Colab",openTunnel:"Open private SSH tunnel",longOps:"GPU allocation, builds and downloads can take time. Progress and logs stay visible here.",connect:"CONNECT",connectionTitle:"Your local API endpoint.",connectionSubtitle:"Use these credentials in any OpenAI-compatible app running on this device.",endpoint:"ENDPOINT",apiCredentials:"API credentials",baseUrl:"BASE URL",modelId:"MODEL ID",apiKey:"API KEY",copy:"Copy",copied:"Copied",revealKey:"Show key",hideKey:"Hide key",rotateKey:"Rotate API key",tunnelStatus:"TUNNEL STATUS",authStatus:"COLAB AUTH",quickSetup:"QUICK SETUP",useWithTools:"Use with your tools",envHelp:"Add the Base URL and API key to your OpenAI-compatible client.",keepPrivate:"Keep this key private.",keepPrivateText:"It protects your local API. Do not share the URL or key with anyone.",preferences:"PREFERENCES",settingsTitle:"Settings & authentication.",settingsSubtitle:"Manage Colab access, local cache and interface preferences.",colabAuthentication:"Google Colab authentication",authHelp:"Use the official Colab CLI authorization flow. LocalColab never asks for your Google password or cookies.",storageErrorTitle:"Token storage error",signInColab:"Sign in with Google",withGoogleNotApp:"with google not with app",signOut:"Sign out",signOutConfirmActive:"A Colab session is currently running. Stop it before signing out so no runtime is orphaned?",signOutForceConfirm:"Could not confirm that your Colab session has stopped. A GPU runtime may still be running in Colab. Sign out anyway?",signedOutToast:"Signed out of Google Colab",authCodeLabel:"AUTHORIZATION CODE FROM GOOGLE",verifyCode:"Verify",authHint:"A browser-based code flow will appear here. Never paste your password, cookies, or session data.",buildCache:"llama.cpp build cache",cacheHelp:"Pinned builds download directly inside Colab by default. Your local Docker cache is used only as a fallback if the in-Colab download fails.",cacheLocation:"LOCAL CACHE",llamaBuildsTitle:"llama.cpp build",llamaBuildsHelp:"Optional: pre-download verified pinned builds for Colab T4 and L4 GPUs as an offline fallback.",buildDownloaded:"Downloaded",buildNotDownloaded:"Not downloaded",downloadBuild:"Download",redownloadBuild:"Re-download",downloadingBuild:"Downloading…",driveUpload:"Optional Google Drive copy",driveHelp:"After building, optionally copy the build archive to your Google Drive. This step can be skipped.",appearance:"Appearance",appearanceHelp:"Choose your preferred language and color theme.",language:"Language",theme:"Theme",aboutText:"Independent project. Not affiliated with or endorsed by Google. Personal, interactive use only; not for selling or sharing access.",footerNote:"Independent project · Personal use only",signedOut:"Signed out",authenticated:"Authenticated",notCached:"Not cached",cached:"Cached",ready:"Ready",error:"Error",running:"Running",stale:"Connection lost",provisioning:"Provisioning",working:"Working",connecting:"Connecting",reconnecting:"Reconnecting",stop:"Stop",searching:"Searching…",loading:"Loading…",copyDone:"Copied to clipboard",keyRotated:"API key rotated",saved:"Settings saved",modelSelectError:"Choose a repository and GGUF file first.",repoRequired:"Enter a valid Hugging Face repository ID.",filesLoaded:"GGUF files loaded",noGguf:"No GGUF files found in this public repository.",authStarted:"Official Colab sign-in started",enterAuthCode:"Enter the authorization code shown by Google.",codeSent:"Authorization code submitted",starting:"Session startup started",stopConfirm:"Stop the current Colab session? This releases the GPU runtime.",sessionStopped:"Session stopped",stopFailed:"Could not confirm session stop. Check runtime logs.",restartConfirm:"Restart the same model in a fresh Colab runtime?",keyConfirm:"Rotate the local API key? Existing clients will need the new key.",publicOnlyError:"Only public Hugging Face repositories are supported in v1.",usagePreset:"USAGE PRESET",presetCustomized:"Customized",presetAgent:"Agent / coding",presetAgentDesc:"Dynamic context · up to 2 slots, largest context per request · prompt cache on",presetChat:"Chat",presetChatDesc:"4 parallel slots · balanced context · prompt cache on",promptCachingOption:"Prompt caching",promptCachingHelp:"Reuse KV cache for shared prefixes; speeds up multi-turn and agent loops",recommendedModels:"RECOMMENDED FOR YOUR GPU",recAutoNote:"Showing T4-safe models until a GPU is allocated",recVerified:"Sizes verified",recCtxLabel:"ctx",recHeadroomLabel:"headroom",recSlotsLabel:"slots",recSlotLabel:"slot",elapsedTime:"ELAPSED",estComputeUnits:"EST. COMPUTE UNITS",costEstimateNote:"Rough est. range · Colab does not report exact units",roughEstSuffix:"rough est.",lastPromptLabel:"Last",promptShortLabel:"prompt",cachedShortLabel:"cached",idleAutoStopTitle:"Idle auto-stop",idleAutoStopHelp:"Off by default (warn only). When enabled, automatically stops the Colab session after N minutes idle with a visible countdown first.",idleAutoStopToggle:"Auto-stop when idle",idleAutoStopToggleHelp:"Uses the existing clean stop path and cancels on any new request",idleAutoStopMinutes:"Idle timeout",idleAutoStopBannerTitle:"Session idle — auto-stop countdown",idleAutoStopBannerText:"No recent requests. Auto-stopping when countdown ends — any new request cancels it.",presetSelected:"Selected",stateOn:"On",stateOff:"Off",useThisModel:"Use this model",modelSelected:"Selected",recLoading:"Loading recommended models…",recEmpty:"No curated models fit this GPU tier. Search Hugging Face or enter a repository below.",recError:"Could not load recommended models.",themeLight:"Light",themeDark:"Dark",langSwitchLabel:"العربية",
-    brandTagline:"Run AI locally on Colab GPU",navModel:"Model",navSession:"Session",navPlayground:"Playground",gpuRuntime:"GPU RUNTIME",docsSupport:"Docs & Support",alertsLabel:"Alerts",modelEyebrow:"MODEL",speedEyebrow:"SPEED",sessionProgressTitle:"Session progress",stepAuth:"Authenticate",stepProvision:"Allocate GPU",stepBuild:"Download build",stepModel:"Download model",stepTunnel:"Start server & tunnel",viewSessionDetails:"View session details",runtimeLabel:"Runtime",liveMetrics:"Live metrics",tokensGenerated:"Tokens generated",requestsTitle:"Requests",thisSession:"This session",metricsFooterNote:"Rough estimate while a session is active",viewHistory:"View history",logsTitle:"Logs",filterLogs:"Filter logs…",autoScroll:"Auto-scroll",sessionStatusTitle:"Current session",playgroundSoonTitle:"Playground is not available yet",playgroundSoonText:"Chat with your local model directly from LocalColab. This view will be enabled in a later update.",composerPlaceholder:"Message the model…",composerDisabledReason:"Chat is not available yet.",sendLabel:"Send",noRuntime:"No runtime",noActiveSession:"No active session",connectedLabel:"Connected",idleLabel:"Idle",startingLabel:"Starting",notSignedIn:"Not signed in",signedInToColab:"Signed in to Colab",officialColabCli:"Official Colab CLI",noGpu:"No GPU",waitingSession:"Waiting for a session",noModelRunning:"No model running",selectModelHint:"Select a GGUF model to start",loadedAndActive:"Loaded & active",downloadingLabel:"Downloading…",dynamicContextSizing:"Dynamic context sizing",noActiveColabSession:"No active Colab session",signInRequired:"Sign-in required",signedInColabSub:"Signed in to Google Colab",awaitingCodeSub:"Enter authorization code",waitingStartShort:"Waiting to start",llamaRuntimeSub:"llama.cpp runtime",serverTunnelSub:"llama-server · private SSH tunnel",endpointHealthy:"Endpoint healthy",activeBadge:"Active",waitingBadge:"Waiting",streamingLive:"Streaming live",linesWord:"lines",lineWord:"line",dashRunningSub:"Run AI models locally on your Colab GPU.",sessionSubtitle:"Monitor the active runtime, startup stages, and controls.",playgroundSubtitle:"Chat with your local model directly inside LocalColab.",authSubtitle:"Authorize Google Colab access using the official CLI flow.",slotsWord:"slots",slotWord:"slot",tokensPerSlot:"tokens / slot",liveLabel:"Live",sessionPrefix:"Session",startedLabel:"Started",agoLabel:"ago",
-    hfRepoLabel:"Hugging Face repository",searchRepoPlaceholder:"Search Hugging Face or enter owner/model-name…",ggufFileLabel:"GGUF file",recommendedBadge:"Recommended",viewAllModels:"View all models",usagePresetTitle:"Usage preset",usagePresetSub:"How LocalColab shares context across requests.",runtimeOptionsTitle:"Runtime options",chipAgentSlots:"Up to 2 slots",autoCtxChip:"AUTO context",chipChatSlots:"4 slots",balancedChip:"Balanced",allModelsTitle:"All models",allModelsSubtitle:"Choose a verified model to download and load in your Colab session.",backToRecommended:"Back to recommended",searchModelsPlaceholder:"Search models…",sortLabel:"Sort:",sortRecommended:"Recommended",sortSizeAsc:"Size: smallest",sortSizeDesc:"Size: largest",sortContextDesc:"Context: highest",sortNameAsc:"Name: A–Z",filterAll:"All",filterFits:"Fits",filterCoding:"Coding",filterChat:"Chat",filterVision:"Vision",filterSmall:"Small",modelsWord:"models",modelWord:"model",colModel:"MODEL",colSize:"SIZE",colContext:"CONTEXT",colGpuFit:"GPU FIT",fitsYourGpu:"Fits your GPU",tooLargeFor:"Too large for",catalogFooterNote:"Verified GGUF sizes from Hugging Face · downloaded directly inside your Colab session.",noMatchingModels:"No models match your current filter.",resetFilters:"Reset filters",ofVram:"of VRAM",contextWord:"context",ggufBestFitHint:"Balanced quality and speed — recommended default for your GPU.",ggufCustomHint:"Custom GGUF file selected. Check VRAM fit before starting.",
+    workspace:"WORKSPACE",dashboard:"Dashboard",authTab:"Authentication",authEyebrow:"AUTHENTICATION",model:"Model & session",connection:"Connection",historyTab:"History",notificationsTab:"Notifications",notificationsTitle:"Notifications.",notificationsSubtitle:"Persistent history of alerts, errors, and session updates.",noNotifications:"No notifications yet.",markAllRead:"Mark all read",clearNotifications:"Clear",historyTitle:"Session history.",historySubtitle:"Re-run past model configurations or safely terminate and delete records.",noHistory:"No past sessions yet.",runAgain:"Run again",terminateDelete:"Terminate & delete",terminateConfirm:"Stop any running Colab runtime for this session and delete the history record?",rerunStarted:"Re-running session configuration",historyDeleted:"History record deleted",refresh:"Refresh",settings:"Settings",localOnly:"Local access only",privateTunnel:"Private SSH · No public tunnel",disconnected:"Disconnected",overview:"OVERVIEW",dashTitle:"Your inference workspace.",dashSubtitle:"A private OpenAI-compatible endpoint, powered by a Colab GPU.",newSession:"New session",idleTitle:"Session is idle",idleText:"There have been no recent requests. LocalColab will never stop your Colab session automatically.",sessionStatus:"SESSION STATUS",gpuMemory:"GPU MEMORY",generationSpeed:"GENERATION SPEED",requests:"REQUESTS",tokensProcessed:"tokens processed",avgSpeed:"Recent average",activeSession:"ACTIVE SESSION",runtimeLogs:"Runtime logs",liveActivity:"LIVE ACTIVITY",copyLogs:"Copy logs",logsCopied:"Logs copied to clipboard",logsCopyFailed:"Could not copy logs.",noLogsToCopy:"No logs to copy.",clear:"Clear",noLogs:"Events and runtime messages will appear here.",quickRestart:"Quick restart",stopSession:"Stop session",gpu:"GPU",modelFile:"MODEL FILE",contextLabel:"CONTEXT",started:"STARTED",configure:"CONFIGURE",modelTitle:"Start a Colab session.",modelSubtitle:"Choose a public GGUF model from Hugging Face. The model downloads to Colab, not your device.",chooseModel:"Choose a model",chooseModelHelp:"Search Hugging Face or enter a repository ID.",searchHf:"SEARCH HUGGING FACE",search:"Search",selectedModel:"SELECTED MODEL",changeModel:"Change model",retry:"Retry",loadingFiles:"Loading GGUF files…",orEnterRepo:"OR ENTER REPOSITORY",repoId:"HUGGING FACE REPOSITORY ID",ggufFile:"GGUF FILE",loadFiles:"Load files ↗",selectRepoFirst:"Enter a repository and load its files",publicOnly:"Only public repositories are supported in v1. Choose one GGUF file.",startRuntime:"Start the runtime",runtimeHelp:"LocalColab automatically selects a GPU, quantization-aware setup and context.",autoGpu:"Automatic GPU selection",autoGpuHelp:"Tries supported Colab GPU options with fallbacks",autoParallel:"Automatic concurrency",autoParallelHelp:"Targets 4 requests; reduces to 2 or 1 before context",gpuOption:"GPU",gpuOptionHelp:"AUTO tries A100 → L4 → T4. Picking a single GPU tries it first and steps down on capacity failure only (A100 → L4 → T4, L4 → T4, T4 has no lower tier). One request per tier, no retries, never silent.",contextOption:"Context",contextOptionHelp:"Token window per session; larger values need more VRAM",parallelOption:"Parallel requests",parallelOptionHelp:"Concurrent requests (not context); AUTO scales to fit",notRecommended:"500k (not recommended)",startSession:"Start session",computeNotice:"Starting a session allocates Google Colab compute. It is never started during setup or testing.",sessionProgress:"SESSION PROGRESS",startupTimeline:"Startup timeline",waitingStart:"Waiting to start…",gpuProvision:"Provision GPU",buildRuntime:"Build / restore llama.cpp",downloadModel:"Download model to Colab",openTunnel:"Open private SSH tunnel",longOps:"GPU allocation, builds and downloads can take time. Progress and logs stay visible here.",connect:"CONNECT",connectionTitle:"Your local API endpoint.",connectionSubtitle:"Use these credentials in any OpenAI-compatible app running on this device.",endpoint:"ENDPOINT",apiCredentials:"API credentials",baseUrl:"BASE URL",modelId:"MODEL ID",apiKey:"API KEY",copy:"Copy",copied:"Copied",revealKey:"Show key",hideKey:"Hide key",rotateKey:"Rotate API key",tunnelStatus:"TUNNEL STATUS",authStatus:"COLAB AUTH",quickSetup:"QUICK SETUP",useWithTools:"Use with your tools",envHelp:"Add the Base URL and API key to your OpenAI-compatible client.",keepPrivate:"Keep this key private.",keepPrivateText:"It protects your local API. Do not share the URL or key with anyone.",preferences:"PREFERENCES",settingsTitle:"Settings & authentication.",settingsSubtitle:"Manage Colab access, local cache and interface preferences.",colabAuthentication:"Google Colab authentication",authHelp:"Use the official Colab CLI authorization flow. LocalColab never asks for your Google password or cookies.",storageErrorTitle:"Token storage error",signInColab:"Sign in with Google",withGoogleNotApp:"with google not with app",signOut:"Sign out",signOutConfirmActive:"A Colab session is currently running. Stop it before signing out so no runtime is orphaned?",signOutForceConfirm:"Could not confirm that your Colab session has stopped. A GPU runtime may still be running in Colab. Sign out anyway?",signedOutToast:"Signed out of Google Colab",authCodeLabel:"AUTHORIZATION CODE FROM GOOGLE",verifyCode:"Verify",authHint:"A browser-based code flow will appear here. Never paste your password, cookies, or session data.",buildCache:"llama.cpp build cache",cacheHelp:"Pinned builds download directly inside Colab by default. Your local Docker cache is used only as a fallback if the in-Colab download fails.",cacheLocation:"LOCAL CACHE",llamaBuildsTitle:"llama.cpp build",llamaBuildsHelp:"Optional: pre-download verified pinned builds (b13514) for Colab T4, L4, and A100 GPUs as an offline fallback.",buildDownloaded:"Downloaded",buildNotDownloaded:"Not downloaded",downloadBuild:"Download",redownloadBuild:"Re-download",downloadingBuild:"Downloading…",driveUpload:"Optional Google Drive copy",driveHelp:"After building, optionally copy the build archive to your Google Drive. This step can be skipped.",appearance:"Appearance",appearanceHelp:"Choose your preferred language and color theme.",language:"Language",theme:"Theme",aboutText:"Independent project. Not affiliated with or endorsed by Google. Personal, interactive use only; not for selling or sharing access.",footerNote:"Independent project · Personal use only",signedOut:"Signed out",authenticated:"Authenticated",notCached:"Not cached",cached:"Cached",ready:"Ready",error:"Error",running:"Running",stale:"Connection lost",provisioning:"Provisioning",working:"Working",connecting:"Connecting",reconnecting:"Reconnecting",stop:"Stop",searching:"Searching…",loading:"Loading…",copyDone:"Copied to clipboard",keyRotated:"API key rotated",saved:"Settings saved",modelSelectError:"Choose a repository and GGUF file first.",repoRequired:"Enter a valid Hugging Face repository ID.",filesLoaded:"GGUF files loaded",noGguf:"No GGUF files found in this public repository.",authStarted:"Official Colab sign-in started",enterAuthCode:"Enter the authorization code shown by Google.",codeSent:"Authorization code submitted",starting:"Session startup started",stopConfirm:"Stop the current Colab session? This releases the GPU runtime.",sessionStopped:"Session stopped",stopFailed:"Could not confirm session stop. Check runtime logs.",restartConfirm:"Restart the same model in a fresh Colab runtime?",keyConfirm:"Rotate the local API key? Existing clients will need the new key.",publicOnlyError:"Only public Hugging Face repositories are supported in v1.",usagePreset:"USAGE PRESET",presetCustomized:"Customized",presetAgent:"Agent / coding",presetAgentDesc:"Dynamic context · up to 2 slots, largest context per request · prompt cache on",presetChat:"Chat",presetChatDesc:"4 parallel slots · balanced context · prompt cache on",promptCachingOption:"Prompt caching",promptCachingHelp:"Reuse KV cache for shared prefixes; speeds up multi-turn and agent loops",recommendedModels:"RECOMMENDED FOR YOUR GPU",recAutoNote:"AUTO tries A100 → L4 → T4; showing T4-safe baseline until allocated",recVerified:"Sizes verified",recCtxLabel:"ctx",recHeadroomLabel:"headroom",recSlotsLabel:"slots",recSlotLabel:"slot",elapsedTime:"ELAPSED",estComputeUnits:"EST. COMPUTE UNITS",costEstimateNote:"Rough est. range · Colab does not report exact units",roughEstSuffix:"rough est.",lastPromptLabel:"Last",promptShortLabel:"prompt",cachedShortLabel:"cached",idleAutoStopTitle:"Idle auto-stop",idleAutoStopHelp:"On by default (30 min). Automatically stops the Colab session after N minutes idle with a visible countdown first; you can change or disable it.",idleAutoStopToggle:"Auto-stop when idle",idleAutoStopToggleHelp:"Uses the existing clean stop path and cancels on any new request",idleAutoStopMinutes:"Idle timeout",idleAutoStopBannerTitle:"Session idle — auto-stop countdown",idleAutoStopBannerText:"No recent requests. Auto-stopping when countdown ends — any new request cancels it.",presetSelected:"Selected",stateOn:"On",stateOff:"Off",useThisModel:"Use this model",modelSelected:"Selected",recLoading:"Loading recommended models…",recEmpty:"No curated models fit this GPU tier. Search Hugging Face or enter a repository below.",recError:"Could not load recommended models.",themeLight:"Light",themeDark:"Dark",langSwitchLabel:"العربية",
+    brandTagline:"Run AI locally on Colab GPU",navModel:"Model",navSession:"Session",navPlayground:"Playground",gpuRuntime:"GPU RUNTIME",docsSupport:"Docs & Support",alertsLabel:"Alerts",modelEyebrow:"MODEL",speedEyebrow:"SPEED",sessionProgressTitle:"Session progress",stepAuth:"Authenticate",stepProvision:"Allocate GPU",stepBuild:"Download build",stepModel:"Download model",stepTunnel:"Start server & tunnel",viewSessionDetails:"View session details",runtimeLabel:"Runtime",liveMetrics:"Live metrics",tokensGenerated:"Tokens generated",requestsTitle:"Requests",thisSession:"This session",metricsFooterNote:"Rough estimate while a session is active",viewHistory:"View history",logsTitle:"Logs",filterLogs:"Filter logs…",autoScroll:"Auto-scroll",sessionStatusTitle:"Current session",playgroundSoonTitle:"Playground is not available yet",playgroundSoonText:"Chat with your local model directly from LocalColab. This view will be enabled in a later update.",composerPlaceholder:"Message the model…",composerDisabledReason:"Chat is not available yet.",sendLabel:"Send",noRuntime:"No runtime",noActiveSession:"No active session",connectedLabel:"Connected",idleLabel:"Idle",startingLabel:"Starting",notSignedIn:"Not signed in",signedInToColab:"Signed in to Colab",officialColabCli:"Official Colab CLI",noGpu:"No GPU",waitingSession:"Waiting for a session",noModelRunning:"No model running",selectModelHint:"Select a GGUF model to start",loadedAndActive:"Loaded & active",downloadingLabel:"Downloading…",dynamicContextSizing:"Dynamic context sizing",nativeContextLimit:"model native context limit",noActiveColabSession:"No active Colab session",signInRequired:"Sign-in required",signedInColabSub:"Signed in to Google Colab",awaitingCodeSub:"Enter authorization code",waitingStartShort:"Waiting to start",llamaRuntimeSub:"llama.cpp runtime",serverTunnelSub:"llama-server · private SSH tunnel",endpointHealthy:"Endpoint healthy",activeBadge:"Active",waitingBadge:"Waiting",streamingLive:"Streaming live",linesWord:"lines",lineWord:"line",dashRunningSub:"Run AI models locally on your Colab GPU.",sessionSubtitle:"Monitor the active runtime, startup stages, and controls.",playgroundSubtitle:"Chat with your local model directly inside LocalColab.",authSubtitle:"Authorize Google Colab access using the official CLI flow.",slotsWord:"slots",slotWord:"slot",tokensPerSlot:"tokens / slot",liveLabel:"Live",sessionPrefix:"Session",startedLabel:"Started",agoLabel:"ago",
+    hfRepoLabel:"Hugging Face repository",searchRepoPlaceholder:"Search Hugging Face or enter owner/model-name…",ggufFileLabel:"GGUF file",recommendedBadge:"Recommended",viewAllModels:"View all models",usagePresetTitle:"Usage preset",usagePresetSub:"How LocalColab shares context across requests.",runtimeOptionsTitle:"Runtime options",chipAgentSlots:"Up to 2 slots",autoCtxChip:"AUTO context",chipChatSlots:"4 slots",balancedChip:"Balanced",allModelsTitle:"All models",allModelsSubtitle:"Choose a verified model to download and load in your Colab session.",backToRecommended:"Back to recommended",searchModelsPlaceholder:"Search models…",sortLabel:"Sort:",sortRecommended:"Recommended",sortSizeAsc:"Size: smallest",sortSizeDesc:"Size: largest",sortContextDesc:"Context: highest",sortNameAsc:"Name: A–Z",filterAll:"All",filterFits:"Fits",filterCoding:"Coding",filterChat:"Chat",filterVision:"Vision",visionBadge:"Vision",filterSmall:"Small",modelsWord:"models",modelWord:"model",colModel:"MODEL",colSize:"SIZE",colContext:"CONTEXT",colGpuFit:"GPU FIT",fitsYourGpu:"Fits your GPU",tooLargeFor:"Too large for",catalogFooterNote:"Verified GGUF sizes from Hugging Face · downloaded directly inside your Colab session.",noMatchingModels:"No models match your current filter.",resetFilters:"Reset filters",ofVram:"of VRAM",contextWord:"context",ggufBestFitHint:"Balanced quality and speed — recommended default for your GPU.",ggufCustomHint:"Custom GGUF file selected. Check VRAM fit before starting.",
     restartLabel:"Restart",startupProgressTitle:"Startup progress",runtimeCardTitle:"Runtime",stepDownloadBuildColab:"Download llama.cpp build inside Colab",stepStartServer:"Start llama-server",stepOpenTunnel:"Open private tunnel",readyAccepting:"Model is accepting requests",modelServerReady:"Model server is ready",startingSessionTitle:"Starting Colab session…",reconnectingSessionTitle:"Reconnecting tunnel…",sessionErrorTitle:"Session error",idleAutoStopPrompt:"Stop the session automatically if idle for:",minutesWord:"minutes",openaiApiTitle:"OpenAI-compatible API",openaiApiSub:"Use this endpoint in any client that supports the OpenAI API format.",localServerRunning:"● Local server running",localOnlyIdle:"Local only",keepPrivateInline:"Keep this key private — it only works on this machine.",connectToolsTitle:"Connect your tools",connectToolsSub:"Pick a tool to see its ready-to-paste configuration.",pasteIntoTool:"Paste this into your tool settings.",lastLatencyLabel:"Last prefill",requestsSessionLabel:"Requests this session",cacheHitRateLabel:"Cache hit rate",tunnelConnectedTitle:"Private SSH tunnel connected",tunnelReconnectingTitle:"Reconnecting private SSH tunnel",tunnelDisconnectedTitle:"Private SSH tunnel disconnected",kiloSub:"VS Code agent · API settings",continueSub:"VS Code · config.yaml",openWebUiSub:"Web UI · Admin settings",privateSshSub:"Private SSH · Local only",sessionIdLabel:"SESSION ID",
-    newChat:"New chat",pgPrivacyNote:"In-memory only · never saved or logged",pgStateReady:"Ready",pgStateNoSession:"No session",pgStateStarting:"Starting",pgStateReconnecting:"Reconnecting",pgStateStopped:"Stopped",pgEmptyReadyTitle:"Start a conversation",pgEmptyReadySub:"Responses stream directly from your active Colab GPU session. History lives in this tab only.",pgEmptyNoSessionTitle:"No model session running",pgEmptyNoSessionSub:"Start a Colab GPU session first to chat with your local model in Playground.",pgEmptyStartingTitle:"Starting model session…",pgEmptyReconnectingTitle:"Tunnel is reconnecting…",pgEmptyReconnectingSub:"The private SSH tunnel to Colab dropped briefly. Chat unlocks again automatically once connected.",pgEmptyStoppedTitle:"Session stopped",pgEmptyStoppedSub:"The model session stopped or hit an error. Review the session details or start a new session to keep chatting.",pgReasonReady:"Enter to send · Shift + Enter for new line",pgReasonStreaming:"Streaming response… click Stop to cancel.",pgReasonNoSession:"No active session — start a session to enable chat.",pgReasonStarting:"Session is starting — chat unlocks when ready.",pgReasonReconnecting:"Tunnel is reconnecting — please wait…",pgReasonStopped:"Session stopped or unavailable — restart or start a new session.",chooseModelBtn:"Choose a model",viewSessionBtn:"View session",stopGeneration:"Stop",noModelShort:"No model",youBadge:"YOU",generatingLive:"Generating…",stoppedBadge:"Stopped",errorBadge:"Error",tokensWord:"tokens",pgStarterCsv:"Write a Python function to read a CSV file",pgStarterCache:"Explain KV prompt caching in simple terms",pgStarterApi:"Show a curl example for /v1/chat/completions",pgCopyCodeLabel:"Copy",pgEmptyStreamError:"Model returned an empty response.",
-    histSessionsLabel:"Sessions",histGpuTimeLabel:"Total GPU time",histEstUnitsLabel:"Estimated units",histTokensActiveNote:"Current session counter",histThisWeekSuffix:"in last 7 days",histTimedSessionsWord:"timed sessions",histNoTimedSessions:"No completed runs yet",searchSessionsPlaceholder:"Search sessions…",histAllStatuses:"All statuses",histStatusStopped:"Stopped",histStatusExpired:"Expired",histColDate:"Date",histColDuration:"Duration",histColStatus:"Status",histColActions:"Actions",histToday:"Today",histYesterday:"Yesterday",histViewLogs:"View logs",histDelete:"Delete",histRemoveRecord:"Remove record",histNoMatches:"No sessions match your filter.",prevPage:"Previous",nextPage:"Next",settingsAccountTitle:"Account",settingsThemeSub:"Choose how LocalColab looks on this device.",settingsLangSub:"Interface language. You can switch at any time.",settingsDefaultsTitle:"Session defaults",settingsDefaultsSub:"Defaults applied to new sessions. You can override per session.",settingsNotifsSub:"Persistent history of alerts, errors, and session updates.",openAlertsBtn:"Open alerts",settingsBuildTitle:"Build",cacheSizeLabel:"Cache size",settingsAboutTitle:"About",settingsSecurityLine:"Security: local-only access, strict CSP, and no credential storage.",githubRepoBtn:"GitHub repository",refreshSignIn:"Refresh sign-in",connectedAsPrefix:"Connected as",historyTitleClean:"History",historySubtitleClean:"Review and manage your previous model sessions.",settingsTitleClean:"Settings",settingsSubtitleClean:"Manage your account, appearance, session defaults, and build."
+    newChat:"New chat",pgPrivacyNote:"In-memory only · never saved or logged",pgStateReady:"Ready",pgStateNoSession:"No session",pgStateStarting:"Starting",pgStateReconnecting:"Reconnecting",pgStateStopped:"Stopped",pgEmptyReadyTitle:"Start a conversation",pgEmptyReadySub:"Responses stream directly from your active Colab GPU session. History lives in this tab only.",pgEmptyNoSessionTitle:"No model session running",pgEmptyNoSessionSub:"Start a Colab GPU session first to chat with your local model in Playground.",pgEmptyStartingTitle:"Starting model session…",pgEmptyReconnectingTitle:"Tunnel is reconnecting…",pgEmptyReconnectingSub:"The private SSH tunnel to Colab dropped briefly. Chat unlocks again automatically once connected.",pgEmptyStoppedTitle:"Session stopped",pgEmptyStoppedSub:"The model session stopped or hit an error. Review the session details or start a new session to keep chatting.",pgReasonReady:"Enter to send · Shift + Enter for new line",pgReasonStreaming:"Streaming response… click Stop to cancel.",pgReasonNoSession:"No active session — start a session to enable chat.",pgReasonStarting:"Session is starting — chat unlocks when ready.",pgReasonReconnecting:"Tunnel is reconnecting — please wait…",pgReasonStopped:"Session stopped or unavailable — restart or start a new session.",chooseModelBtn:"Choose a model",viewSessionBtn:"View session",stopGeneration:"Stop",noModelShort:"No model",youBadge:"YOU",generatingLive:"Generating…",stoppedBadge:"Stopped",errorBadge:"Error",tokensWord:"tokens",pgStarterCsv:"Write a Python function to read a CSV file",pgStarterCache:"Explain KV prompt caching in simple terms",pgStarterApi:"Show a curl example for /v1/chat/completions",pgCopyCodeLabel:"Copy",pgEmptyStreamError:"Model returned an empty response.",pgAttachImage:"Attach image",pgRemoveImage:"Remove",pgAttachDisabledTextOnly:"Text-only model — vision required for images",pgAttachDisabledNoSession:"Start a vision model to attach images",pgAttachDisabledStarting:"Available once the vision model is ready",pgAttachDisabledReconnecting:"Tunnel reconnecting — image attach paused",pgAttachDisabledStopped:"Session stopped — start a vision model to attach images",pgAttachBadType:"Unsupported image type. Use PNG, JPEG, WebP, or GIF.",pgAttachTooMany:"You can attach up to 4 images per message.",pgAttachTooLarge:"Image is still too large after resizing (max 8 MB).",pgAttachReadError:"Could not read the selected image file.",pgAttachDownscaled:"Resized",pgAttachedImagesLabel:"Attached image",
+    histSessionsLabel:"Sessions",histGpuTimeLabel:"Total GPU time",histEstUnitsLabel:"Estimated units",histTokensActiveNote:"Current session counter",histThisWeekSuffix:"in last 7 days",histTimedSessionsWord:"timed sessions",histNoTimedSessions:"No completed runs yet",searchSessionsPlaceholder:"Search sessions…",histAllStatuses:"All statuses",histStatusStopped:"Stopped",histStatusExpired:"Expired",histColDate:"Date",histColDuration:"Duration",histColStatus:"Status",histColActions:"Actions",histToday:"Today",histYesterday:"Yesterday",histViewLogs:"View logs",histDelete:"Delete",histRemoveRecord:"Remove record",histNoMatches:"No sessions match your filter.",prevPage:"Previous",nextPage:"Next",settingsAccountTitle:"Account",settingsThemeSub:"Choose how LocalColab looks on this device.",settingsLangSub:"Interface language. You can switch at any time.",settingsDefaultsTitle:"Session defaults",settingsDefaultsSub:"Defaults applied to new sessions. You can override per session.",settingsNotifsSub:"Persistent history of alerts, errors, and session updates.",openAlertsBtn:"Open alerts",settingsBuildTitle:"Build",cacheSizeLabel:"Cache size",settingsAboutTitle:"About",settingsSecurityLine:"Security: local-only access, strict CSP, and no credential storage.",githubRepoBtn:"GitHub repository",refreshSignIn:"Refresh sign-in",connectedAsPrefix:"Connected as",historyTitleClean:"History",historySubtitleClean:"Review and manage your previous model sessions.",settingsTitleClean:"Settings",settingsSubtitleClean:"Manage your account, appearance, session defaults, and build.",cliVersionNoticeTitle:"Google Colab CLI version warning",cliV1MigrationTitle:"google-colab-cli 1.0.0 migration required",cliV1ConfirmBtn:"I completed colab auth & GCP setup",cliV1DisableBtn:"Disable 1.0.0 mode",cliV1EnabledToast:"1.0.0 migration mode confirmed.",cliV1DisabledToast:"1.0.0 migration mode disabled.",publicApiToggleTitle:"Provision via official Colab API",publicApiToggleHelp:"Opt-in: allocate GPUs (A100 → L4 → T4 fallback) via colaboratory.googleapis.com instead of legacy /tun/m/assign. One request per tier, no retries.",gcpQuotaProjectLabel:"GCP quota project ID",gcpQuotaProjectHelp:"Project where colaboratory.googleapis.com is enabled (sent as X-Goog-User-Project).",saveBtn:"Save",publicApiScopeWarnTitle:"Missing colaboratory scope",publicApiScopeWarnText:"Your current sign-in does not include the required colaboratory API scope. Sign out and sign in with Google again before starting a session.",publicApiGuideTitle:"One-time setup (manual)",publicApiStep1:"Select or create a Google Cloud (GCP) project and enter its Project ID above.",publicApiStep2:"Enable colaboratory.googleapis.com on that project in Cloud Console or by running:",publicApiStep3:"Make sure your Colab sign-in includes the colaboratory scope (if needed, Sign out and Sign in with Google again).",publicApiGuideSafety:"LocalColab never runs GCP setup or authentication silently and never captures codes or tokens in logs. Uses 1 request per tier with no retries; any capacity step-down is always shown explicitly.",gpuOptAuto:"AUTO (A100 → L4 → T4)",gpuOptA100:"A100 (→ L4 → T4)",gpuOptL4:"L4 (→ T4)",gpuOptT4:"T4 (no lower tier)",gpuChainHintAuto:"Fallback chain: A100 → L4 → T4 (1 request per tier on capacity refusal only; tiers that cannot fit the model are skipped).",gpuChainHintA100:"Fallback chain: A100 → L4 → T4 (tries A100 first; steps down on capacity failure only; never silent).",gpuChainHintL4:"Fallback chain: L4 → T4 (tries L4 first; steps down to T4 on capacity failure only; never silent).",gpuChainHintT4:"Chain: T4 only (no lower tier below T4; stops if T4 has no capacity).",gpuDowngradedBadge:"Downgraded",gpuDowngradeNoticeTitle:"GPU stepped down",gpuChainLabel:"GPU CHAIN",gpuAttemptAllocated:"allocated",gpuAttemptCapacity:"no capacity",gpuAttemptSkippedFit:"skipped (model too big)",gpuAttemptIneligible:"ineligible",gpuAttemptStopped:"stopped"
   },
   ar: {
-    workspace:"مساحة العمل",dashboard:"لوحة التحكم",authTab:"المصادقة",authEyebrow:"المصادقة",model:"النموذج والجلسة",connection:"الاتصال",historyTab:"السجل",notificationsTab:"الإشعارات",notificationsTitle:"الإشعارات.",notificationsSubtitle:"سجل دائم للتنبيهات والأخطاء وتحديثات الجلسات.",noNotifications:"لا توجد إشعارات بعد.",markAllRead:"تحديد الكل كمقروء",clearNotifications:"مسح",historyTitle:"سجل الجلسات.",historySubtitle:"أعد تشغيل إعدادات سابقة أو أنهِ الجلسة واحذف السجل بأمان.",noHistory:"لا توجد جلسات سابقة بعد.",runAgain:"تشغيل مرة أخرى",terminateDelete:"إنهاء وحذف",terminateConfirm:"هل تريد إيقاف أي جلسة Colab نشطة لهذا السجل وحذفه؟",rerunStarted:"تمت إعادة تشغيل إعدادات الجلسة",historyDeleted:"تم حذف السجل",refresh:"تحديث",settings:"الإعدادات",localOnly:"وصول محلي فقط",privateTunnel:"SSH خاص · بدون نفق عام",disconnected:"غير متصل",overview:"نظرة عامة",dashTitle:"مساحة تشغيل النماذج بتاعتك.",dashSubtitle:"واجهة API متوافقة مع OpenAI، شغالة على GPU من Colab.",newSession:"جلسة جديدة",idleTitle:"الجلسة بدون استخدام",idleText:"مفيش طلبات حديثة. LocalColab مش هيوقف جلسة Colab تلقائيًا أبدًا.",sessionStatus:"حالة الجلسة",gpuMemory:"ذاكرة GPU",generationSpeed:"سرعة التوليد",requests:"الطلبات",tokensProcessed:"توكن تمت معالجتها",avgSpeed:"متوسط السرعة الأخير",activeSession:"الجلسة الحالية",runtimeLogs:"سجل التشغيل",liveActivity:"النشاط المباشر",copyLogs:"نسخ السجل",logsCopied:"تم نسخ السجل",logsCopyFailed:"تعذر نسخ السجل.",noLogsToCopy:"لا توجد سجلات للنسخ.",clear:"مسح",noLogs:"الأحداث ورسائل التشغيل هتظهر هنا.",quickRestart:"إعادة تشغيل سريعة",stopSession:"إيقاف الجلسة",gpu:"كارت الشاشة",modelFile:"ملف النموذج",contextLabel:"السياق",started:"بدأت في",configure:"الإعداد",modelTitle:"ابدأ جلسة Colab.",modelSubtitle:"اختار نموذج GGUF عام من Hugging Face. النموذج بيتحمل على Colab مش على جهازك.",chooseModel:"اختار نموذج",chooseModelHelp:"ابحث في Hugging Face أو اكتب معرف المستودع.",searchHf:"البحث في HUGGING FACE",search:"بحث",selectedModel:"النموذج المختار",changeModel:"تغيير النموذج",retry:"إعادة المحاولة",loadingFiles:"جاري تحميل ملفات GGUF…",orEnterRepo:"أو اكتب المستودع مباشرة",repoId:"معرّف مستودع HUGGING FACE",ggufFile:"ملف GGUF",loadFiles:"تحميل الملفات ↗",selectRepoFirst:"اكتب المستودع وحمّل ملفاته",publicOnly:"الإصدار الأول بيدعم المستودعات العامة فقط. اختار ملف GGUF واحد.",startRuntime:"تشغيل الجلسة",runtimeHelp:"LocalColab بيختار GPU وإعدادات مناسبة للـ quantization والـ context تلقائيًا.",autoGpu:"اختيار GPU تلقائي",autoGpuHelp:"بيجرب أنواع GPU المدعومة مع بدائل عند عدم التوفر",autoParallel:"التوازي التلقائي",autoParallelHelp:"الهدف 4 طلبات؛ يقل لـ2 أو 1 قبل تقليل الـ context",gpuOption:"كارت الشاشة (GPU)",gpuOptionHelp:"التلقائي يجرب T4 ثم L4؛ اختر T4 أو L4 لتثبيت نوع واحد",contextOption:"حجم السياق (Context)",contextOptionHelp:"عدد التوكن في الجلسة؛ القيم الأكبر تحتاج ذاكرة VRAM أكثر",parallelOption:"الطلبات المتوازية",parallelOptionHelp:"عدد الطلبات المتزامنة (وليس السياق)؛ التلقائي يتكيف تلقائيًا",notRecommended:"500k (غير موصى به)",startSession:"ابدأ الجلسة",computeNotice:"بدء الجلسة بيستهلك موارد Google Colab. مش بنشغّل جلسات أثناء الإعداد أو الاختبار.",sessionProgress:"تقدم الجلسة",startupTimeline:"مراحل التشغيل",waitingStart:"في انتظار بدء التشغيل…",gpuProvision:"تجهيز GPU",buildRuntime:"بناء أو استعادة llama.cpp",downloadModel:"تحميل النموذج إلى Colab",openTunnel:"فتح نفق SSH خاص",longOps:"تجهيز GPU والبناء والتحميل ممكن ياخدوا وقت. التقدم والسجلات هيفضلوا ظاهرين هنا.",connect:"اتصال",connectionTitle:"عنوان API المحلي.",connectionSubtitle:"استخدم بيانات الاتصال دي مع أي أداة متوافقة مع OpenAI على نفس الجهاز.",endpoint:"نقطة الاتصال",apiCredentials:"بيانات API",baseUrl:"الرابط الأساسي",modelId:"معرّف النموذج",apiKey:"مفتاح API",copy:"نسخ",copied:"تم النسخ",revealKey:"إظهار المفتاح",hideKey:"إخفاء المفتاح",rotateKey:"تغيير مفتاح API",tunnelStatus:"حالة النفق",authStatus:"تسجيل دخول COLAB",quickSetup:"إعداد سريع",useWithTools:"استخدمه مع أدواتك",envHelp:"ضيف الرابط الأساسي ومفتاح API في أداة متوافقة مع OpenAI.",keepPrivate:"خلي المفتاح خاص.",keepPrivateText:"المفتاح بيحمي API المحلي. متشاركش الرابط أو المفتاح مع أي حد.",preferences:"التفضيلات",settingsTitle:"الإعدادات وتسجيل الدخول.",settingsSubtitle:"إدارة الوصول إلى Colab والكاش المحلي وتفضيلات الواجهة.",colabAuthentication:"تسجيل الدخول إلى Google Colab",authHelp:"استخدم تسجيل الدخول الرسمي من Colab CLI. LocalColab مش بيطلب باسورد Google أو الكوكيز.",storageErrorTitle:"خطأ في تخزين بيانات الدخول",signInColab:"تسجيل الدخول باستخدام Google",withGoogleNotApp:"مع Google وليس مع التطبيق",signOut:"تسجيل الخروج",signOutConfirmActive:"في جلسة Colab شغالة حاليًا. هل تريد إيقافها قبل تسجيل الخروج لتجنب بقاء الجلسة معلقة؟",signOutForceConfirm:"تعذر التأكد من إيقاف جلسة Colab. قد لا يزال GPU يعمل في Colab. هل تريد تسجيل الخروج على أي حال؟",signedOutToast:"تم تسجيل الخروج من Google Colab",authCodeLabel:"كود التفويض من GOOGLE",verifyCode:"تحقق",authHint:"هيظهر هنا تسجيل دخول عن طريق المتصفح. ممنوع تلصق الباسورد أو الكوكيز أو بيانات الجلسة.",buildCache:"كاش بناء llama.cpp",cacheHelp:"نسخ البناء المثبتة بتتحمل مباشرة داخل Colab بشكل افتراضي. الكاش المحلي بيُستخدم فقط كبديل احتياطي لو التحميل داخل Colab فشل.",cacheLocation:"الكاش المحلي",llamaBuildsTitle:"بناء llama.cpp",llamaBuildsHelp:"اختياري: تحميل مسبق لنسخ البناء المثبتة والموثقة لكروت Colab T4 و L4 كبديل احتياطي عند تعذر التحميل.",buildDownloaded:"تم التحميل",buildNotDownloaded:"غير محمل",downloadBuild:"تحميل",redownloadBuild:"إعادة التحميل",downloadingBuild:"جاري التحميل…",driveUpload:"نسخة اختيارية على Google Drive",driveHelp:"بعد البناء، تقدر تنسخ ملف البناء إلى Google Drive. الخطوة دي اختيارية ويمكن تخطيها.",appearance:"المظهر",appearanceHelp:"اختار اللغة والثيم المفضلين.",language:"اللغة",theme:"الثيم",aboutText:"مشروع مستقل، غير تابع لـ Google أو معتمد منها. للاستخدام الشخصي فقط، وليس لبيع أو مشاركة الوصول.",footerNote:"مشروع مستقل · استخدام شخصي فقط",signedOut:"غير مسجل الدخول",authenticated:"تم تسجيل الدخول",notCached:"غير محفوظ",cached:"محفوظ",ready:"جاهز",error:"خطأ",running:"يعمل",stale:"الاتصال انقطع",provisioning:"تجهيز الموارد",working:"قيد التنفيذ",connecting:"الاتصال",reconnecting:"إعادة الاتصال",stop:"إيقاف",searching:"جاري البحث…",loading:"جاري التحميل…",copyDone:"تم النسخ",keyRotated:"تم تغيير مفتاح API",saved:"تم حفظ الإعدادات",modelSelectError:"اختار مستودع وملف GGUF الأول.",repoRequired:"اكتب معرف مستودع Hugging Face صحيح.",filesLoaded:"تم تحميل ملفات GGUF",noGguf:"مفيش ملفات GGUF في المستودع العام ده.",authStarted:"بدأ تسجيل الدخول الرسمي إلى Colab",enterAuthCode:"اكتب كود التفويض اللي ظهر من Google.",codeSent:"تم إرسال كود التفويض",starting:"بدأ تشغيل الجلسة",stopConfirm:"توقف جلسة Colab الحالية؟ ده هيحرر موارد GPU.",sessionStopped:"تم إيقاف الجلسة",stopFailed:"تعذر التأكد من إيقاف الجلسة. راجع سجل التشغيل.",restartConfirm:"تعيد تشغيل نفس النموذج على جلسة Colab جديدة؟",keyConfirm:"تغير مفتاح API المحلي؟ الأدوات الحالية هتحتاج المفتاح الجديد.",publicOnlyError:"الإصدار الأول بيدعم مستودعات Hugging Face العامة فقط.",usagePreset:"وضع الاستخدام",presetCustomized:"مخصص",presetAgent:"وكيل / برمجة",presetAgentDesc:"سياق ديناميكي · حتى قناتين، أكبر سياق لكل طلب · كاش البرومبت مفعّل",presetChat:"محادثة",presetChatDesc:"4 قنوات متوازية · سياق متوازن · كاش البرومبت مفعّل",promptCachingOption:"كاش البرومبت (Prompt caching)",promptCachingHelp:"إعادة استخدام KV cache للأجزاء المشتركة لتسريع المحادثات والوكلاء",recommendedModels:"نماذج موصى بها لكارت الشاشة",recAutoNote:"نعرض نماذج متوافقة مع T4 حتى يتم تخصيص GPU",recVerified:"تم التحقق من الأحجام في",recCtxLabel:"سياق",recHeadroomLabel:"هامش VRAM",recSlotsLabel:"قنوات",recSlotLabel:"قناة",elapsedTime:"المدة المنقضية",estComputeUnits:"تقدير وحدات الحوسبة",costEstimateNote:"نطاق تقديري تقريبي · Colab لا يوفّر الاستهلاك الدقيق",roughEstSuffix:"تقدير تقريبي",lastPromptLabel:"آخر طلب",promptShortLabel:"برومبت",cachedShortLabel:"مخبّأ",idleAutoStopTitle:"الإيقاف التلقائي عند الخمول",idleAutoStopHelp:"متوقف افتراضيًا (تحذير فقط). عند التفعيل، يتم إيقاف جلسة Colab تلقائيًا بعد N دقيقة من الخمول مع عدّ تنازلي ظاهر أولًا.",idleAutoStopToggle:"إيقاف تلقائي عند الخمول",idleAutoStopToggleHelp:"يستخدم مسار الإيقاف النظيف الحالي ويلتغي تلقائيًا عند وصول أي طلب جديد",idleAutoStopMinutes:"مهلة الخمول",idleAutoStopBannerTitle:"الجلسة خاملة — عدّ تنازلي للإيقاف التلقائي",idleAutoStopBannerText:"مفيش طلبات حديثة. سيتم إيقاف الجلسة عند انتهاء العدّ التنازلي — أي طلب جديد يلغيه.",presetSelected:"محدد",stateOn:"مفعّل",stateOff:"متوقف",useThisModel:"استخدام هذا النموذج",modelSelected:"محدد",recLoading:"جاري تحميل النماذج الموصى بها…",recEmpty:"لا توجد نماذج مقترحة مناسبة لهذا الكارت. ابحث في Hugging Face أو أدخل المستودع أدناه.",recError:"تعذر تحميل النماذج الموصى بها.",themeLight:"فاتح",themeDark:"داكن",langSwitchLabel:"EN",
-    brandTagline:"شغّل الذكاء الاصطناعي محليًا على GPU من Colab",navModel:"النموذج",navSession:"الجلسة",navPlayground:"ساحة التجربة",gpuRuntime:"موارد GPU",docsSupport:"التوثيق والدعم",alertsLabel:"التنبيهات",modelEyebrow:"النموذج",speedEyebrow:"السرعة",sessionProgressTitle:"تقدم الجلسة",stepAuth:"المصادقة",stepProvision:"تخصيص GPU",stepBuild:"تحميل البناء",stepModel:"تحميل النموذج",stepTunnel:"تشغيل الخادم والنفق",viewSessionDetails:"عرض تفاصيل الجلسة",runtimeLabel:"مدة التشغيل",liveMetrics:"المؤشرات المباشرة",tokensGenerated:"التوكنات المولدة",requestsTitle:"الطلبات",thisSession:"هذه الجلسة",metricsFooterNote:"تقدير تقريبي أثناء نشاط الجلسة",viewHistory:"عرض السجل",logsTitle:"السجلات",filterLogs:"تصفية السجلات…",autoScroll:"تمرير تلقائي",sessionStatusTitle:"الجلسة الحالية",playgroundSoonTitle:"ساحة التجربة غير متاحة بعد",playgroundSoonText:"تحدث مع نموذجك المحلي مباشرة داخل LocalColab. سيتم تفعيل هذه الصفحة في تحديث لاحق.",composerPlaceholder:"اكتب رسالة للنموذج…",composerDisabledReason:"المحادثة غير متاحة بعد.",sendLabel:"إرسال",noRuntime:"لا يوجد GPU",noActiveSession:"لا توجد جلسة نشطة",connectedLabel:"متصل",idleLabel:"خامل",startingLabel:"قيد التشغيل",notSignedIn:"غير مسجل الدخول",signedInToColab:"مسجل في Colab",officialColabCli:"Colab CLI الرسمي",noGpu:"لا يوجد GPU",waitingSession:"في انتظار جلسة",noModelRunning:"لا يوجد نموذج يعمل",selectModelHint:"اختر نموذج GGUF للبدء",loadedAndActive:"محمّل ونشط",downloadingLabel:"جاري التحميل…",dynamicContextSizing:"تحجيم السياق ديناميكيًا",noActiveColabSession:"لا توجد جلسة Colab نشطة",signInRequired:"يتطلب تسجيل الدخول",signedInColabSub:"تم تسجيل الدخول إلى Google Colab",awaitingCodeSub:"أدخل كود التفويض",waitingStartShort:"في انتظار البدء",llamaRuntimeSub:"بيئة تشغيل llama.cpp",serverTunnelSub:"llama-server · نفق SSH خاص",endpointHealthy:"نقطة الاتصال سليمة",activeBadge:"نشط",waitingBadge:"انتظار",streamingLive:"بث مباشر",linesWord:"أسطر",lineWord:"سطر",dashRunningSub:"شغّل نماذج الذكاء الاصطناعي محليًا على GPU من Colab.",sessionSubtitle:"راقب الجلسة النشطة ومراحل التشغيل وأدوات التحكم.",playgroundSubtitle:"تحدث مع نموذجك المحلي مباشرة داخل LocalColab.",authSubtitle:"فوّض الوصول إلى Google Colab عبر التدفق الرسمي للـ CLI.",slotsWord:"قنوات",slotWord:"قناة",tokensPerSlot:"توكن / قناة",liveLabel:"مباشر",sessionPrefix:"جلسة",startedLabel:"بدأت منذ",agoLabel:"",
-    hfRepoLabel:"مستودع Hugging Face",searchRepoPlaceholder:"ابحث في Hugging Face أو أدخل owner/model-name…",ggufFileLabel:"ملف GGUF",recommendedBadge:"موصى به",viewAllModels:"عرض جميع النماذج",usagePresetTitle:"وضع الاستخدام",usagePresetSub:"كيف يوزع LocalColab السياق بين الطلبات.",runtimeOptionsTitle:"خيارات التشغيل",chipAgentSlots:"حتى قناتين",autoCtxChip:"سياق تلقائي",chipChatSlots:"4 قنوات",balancedChip:"متوازن",allModelsTitle:"جميع النماذج",allModelsSubtitle:"اختر نموذجًا موثقًا لتحميله وتشغيله في جلسة Colab.",backToRecommended:"العودة للموصى بها",searchModelsPlaceholder:"ابحث في النماذج…",sortLabel:"ترتيب:",sortRecommended:"الموصى بها",sortSizeAsc:"الحجم: الأصغر",sortSizeDesc:"الحجم: الأكبر",sortContextDesc:"السياق: الأعلى",sortNameAsc:"الاسم: أ–ي",filterAll:"الكل",filterFits:"يناسب",filterCoding:"برمجة",filterChat:"محادثة",filterVision:"رؤية",filterSmall:"صغير",modelsWord:"نماذج",modelWord:"نموذج",colModel:"النموذج",colSize:"الحجم",colContext:"السياق",colGpuFit:"التوافق",fitsYourGpu:"يناسب الكارت",tooLargeFor:"كبير على",catalogFooterNote:"أحجام GGUF موثقة من Hugging Face · يتم تحميلها مباشرة داخل جلسة Colab.",noMatchingModels:"لا توجد نماذج تطابق البحث أو الفلتر الحالي.",resetFilters:"إعادة ضبط الفلاتر",ofVram:"من VRAM",contextWord:"سياق",ggufBestFitHint:"توازن مثالي بين الجودة والسرعة — الخيار الموصى به.",ggufCustomHint:"تم اختيار ملف GGUF مخصص. تأكد من توافق VRAM قبل البدء.",
+    workspace:"مساحة العمل",dashboard:"لوحة التحكم",authTab:"المصادقة",authEyebrow:"المصادقة",model:"النموذج والجلسة",connection:"الاتصال",historyTab:"السجل",notificationsTab:"الإشعارات",notificationsTitle:"الإشعارات.",notificationsSubtitle:"سجل دائم للتنبيهات والأخطاء وتحديثات الجلسات.",noNotifications:"لا توجد إشعارات بعد.",markAllRead:"تحديد الكل كمقروء",clearNotifications:"مسح",historyTitle:"سجل الجلسات.",historySubtitle:"أعد تشغيل إعدادات سابقة أو أنهِ الجلسة واحذف السجل بأمان.",noHistory:"لا توجد جلسات سابقة بعد.",runAgain:"تشغيل مرة أخرى",terminateDelete:"إنهاء وحذف",terminateConfirm:"هل تريد إيقاف أي جلسة Colab نشطة لهذا السجل وحذفه؟",rerunStarted:"تمت إعادة تشغيل إعدادات الجلسة",historyDeleted:"تم حذف السجل",refresh:"تحديث",settings:"الإعدادات",localOnly:"وصول محلي فقط",privateTunnel:"SSH خاص · بدون نفق عام",disconnected:"غير متصل",overview:"نظرة عامة",dashTitle:"مساحة تشغيل النماذج بتاعتك.",dashSubtitle:"واجهة API متوافقة مع OpenAI، شغالة على GPU من Colab.",newSession:"جلسة جديدة",idleTitle:"الجلسة بدون استخدام",idleText:"مفيش طلبات حديثة. LocalColab مش هيوقف جلسة Colab تلقائيًا أبدًا.",sessionStatus:"حالة الجلسة",gpuMemory:"ذاكرة GPU",generationSpeed:"سرعة التوليد",requests:"الطلبات",tokensProcessed:"توكن تمت معالجتها",avgSpeed:"متوسط السرعة الأخير",activeSession:"الجلسة الحالية",runtimeLogs:"سجل التشغيل",liveActivity:"النشاط المباشر",copyLogs:"نسخ السجل",logsCopied:"تم نسخ السجل",logsCopyFailed:"تعذر نسخ السجل.",noLogsToCopy:"لا توجد سجلات للنسخ.",clear:"مسح",noLogs:"الأحداث ورسائل التشغيل هتظهر هنا.",quickRestart:"إعادة تشغيل سريعة",stopSession:"إيقاف الجلسة",gpu:"كارت الشاشة",modelFile:"ملف النموذج",contextLabel:"السياق",started:"بدأت في",configure:"الإعداد",modelTitle:"ابدأ جلسة Colab.",modelSubtitle:"اختار نموذج GGUF عام من Hugging Face. النموذج بيتحمل على Colab مش على جهازك.",chooseModel:"اختار نموذج",chooseModelHelp:"ابحث في Hugging Face أو اكتب معرف المستودع.",searchHf:"البحث في HUGGING FACE",search:"بحث",selectedModel:"النموذج المختار",changeModel:"تغيير النموذج",retry:"إعادة المحاولة",loadingFiles:"جاري تحميل ملفات GGUF…",orEnterRepo:"أو اكتب المستودع مباشرة",repoId:"معرّف مستودع HUGGING FACE",ggufFile:"ملف GGUF",loadFiles:"تحميل الملفات ↗",selectRepoFirst:"اكتب المستودع وحمّل ملفاته",publicOnly:"الإصدار الأول بيدعم المستودعات العامة فقط. اختار ملف GGUF واحد.",startRuntime:"تشغيل الجلسة",runtimeHelp:"LocalColab بيختار GPU وإعدادات مناسبة للـ quantization والـ context تلقائيًا.",autoGpu:"اختيار GPU تلقائي",autoGpuHelp:"بيجرب أنواع GPU المدعومة مع بدائل عند عدم التوفر",autoParallel:"التوازي التلقائي",autoParallelHelp:"الهدف 4 طلبات؛ يقل لـ2 أو 1 قبل تقليل الـ context",gpuOption:"كارت الشاشة (GPU)",gpuOptionHelp:"الوضع التلقائي AUTO يجرب A100 ← L4 ← T4. عند اختيار GPU محدد يتم تجربته أولًا، وعند نقص السعة فقط ينزل تلقائيًا للدرجة الأقل (A100 ← L4 ← T4، و L4 ← T4، ولا توجد درجة أقل من T4). طلب واحد لكل درجة بدون إعادة محاولة وبدون تخفيض صامت.",contextOption:"حجم السياق (Context)",contextOptionHelp:"عدد التوكن في الجلسة؛ القيم الأكبر تحتاج ذاكرة VRAM أكثر",parallelOption:"الطلبات المتوازية",parallelOptionHelp:"عدد الطلبات المتزامنة (وليس السياق)؛ التلقائي يتكيف تلقائيًا",notRecommended:"500k (غير موصى به)",startSession:"ابدأ الجلسة",computeNotice:"بدء الجلسة بيستهلك موارد Google Colab. مش بنشغّل جلسات أثناء الإعداد أو الاختبار.",sessionProgress:"تقدم الجلسة",startupTimeline:"مراحل التشغيل",waitingStart:"في انتظار بدء التشغيل…",gpuProvision:"تجهيز GPU",buildRuntime:"بناء أو استعادة llama.cpp",downloadModel:"تحميل النموذج إلى Colab",openTunnel:"فتح نفق SSH خاص",longOps:"تجهيز GPU والبناء والتحميل ممكن ياخدوا وقت. التقدم والسجلات هيفضلوا ظاهرين هنا.",connect:"اتصال",connectionTitle:"عنوان API المحلي.",connectionSubtitle:"استخدم بيانات الاتصال دي مع أي أداة متوافقة مع OpenAI على نفس الجهاز.",endpoint:"نقطة الاتصال",apiCredentials:"بيانات API",baseUrl:"الرابط الأساسي",modelId:"معرّف النموذج",apiKey:"مفتاح API",copy:"نسخ",copied:"تم النسخ",revealKey:"إظهار المفتاح",hideKey:"إخفاء المفتاح",rotateKey:"تغيير مفتاح API",tunnelStatus:"حالة النفق",authStatus:"تسجيل دخول COLAB",quickSetup:"إعداد سريع",useWithTools:"استخدمه مع أدواتك",envHelp:"ضيف الرابط الأساسي ومفتاح API في أداة متوافقة مع OpenAI.",keepPrivate:"خلي المفتاح خاص.",keepPrivateText:"المفتاح بيحمي API المحلي. متشاركش الرابط أو المفتاح مع أي حد.",preferences:"التفضيلات",settingsTitle:"الإعدادات وتسجيل الدخول.",settingsSubtitle:"إدارة الوصول إلى Colab والكاش المحلي وتفضيلات الواجهة.",colabAuthentication:"تسجيل الدخول إلى Google Colab",authHelp:"استخدم تسجيل الدخول الرسمي من Colab CLI. LocalColab مش بيطلب باسورد Google أو الكوكيز.",storageErrorTitle:"خطأ في تخزين بيانات الدخول",signInColab:"تسجيل الدخول باستخدام Google",withGoogleNotApp:"مع Google وليس مع التطبيق",signOut:"تسجيل الخروج",signOutConfirmActive:"في جلسة Colab شغالة حاليًا. هل تريد إيقافها قبل تسجيل الخروج لتجنب بقاء الجلسة معلقة؟",signOutForceConfirm:"تعذر التأكد من إيقاف جلسة Colab. قد لا يزال GPU يعمل في Colab. هل تريد تسجيل الخروج على أي حال؟",signedOutToast:"تم تسجيل الخروج من Google Colab",authCodeLabel:"كود التفويض من GOOGLE",verifyCode:"تحقق",authHint:"هيظهر هنا تسجيل دخول عن طريق المتصفح. ممنوع تلصق الباسورد أو الكوكيز أو بيانات الجلسة.",buildCache:"كاش بناء llama.cpp",cacheHelp:"نسخ البناء المثبتة بتتحمل مباشرة داخل Colab بشكل افتراضي. الكاش المحلي بيُستخدم فقط كبديل احتياطي لو التحميل داخل Colab فشل.",cacheLocation:"الكاش المحلي",llamaBuildsTitle:"بناء llama.cpp",llamaBuildsHelp:"اختياري: تحميل مسبق لنسخ البناء المثبتة (b13514) لكروت Colab T4 و L4 و A100 كبديل احتياطي عند تعذر التحميل.",buildDownloaded:"تم التحميل",buildNotDownloaded:"غير محمل",downloadBuild:"تحميل",redownloadBuild:"إعادة التحميل",downloadingBuild:"جاري التحميل…",driveUpload:"نسخة اختيارية على Google Drive",driveHelp:"بعد البناء، تقدر تنسخ ملف البناء إلى Google Drive. الخطوة دي اختيارية ويمكن تخطيها.",appearance:"المظهر",appearanceHelp:"اختار اللغة والثيم المفضلين.",language:"اللغة",theme:"الثيم",aboutText:"مشروع مستقل، غير تابع لـ Google أو معتمد منها. للاستخدام الشخصي فقط، وليس لبيع أو مشاركة الوصول.",footerNote:"مشروع مستقل · استخدام شخصي فقط",signedOut:"غير مسجل الدخول",authenticated:"تم تسجيل الدخول",notCached:"غير محفوظ",cached:"محفوظ",ready:"جاهز",error:"خطأ",running:"يعمل",stale:"الاتصال انقطع",provisioning:"تجهيز الموارد",working:"قيد التنفيذ",connecting:"الاتصال",reconnecting:"إعادة الاتصال",stop:"إيقاف",searching:"جاري البحث…",loading:"جاري التحميل…",copyDone:"تم النسخ",keyRotated:"تم تغيير مفتاح API",saved:"تم حفظ الإعدادات",modelSelectError:"اختار مستودع وملف GGUF الأول.",repoRequired:"اكتب معرف مستودع Hugging Face صحيح.",filesLoaded:"تم تحميل ملفات GGUF",noGguf:"مفيش ملفات GGUF في المستودع العام ده.",authStarted:"بدأ تسجيل الدخول الرسمي إلى Colab",enterAuthCode:"اكتب كود التفويض اللي ظهر من Google.",codeSent:"تم إرسال كود التفويض",starting:"بدأ تشغيل الجلسة",stopConfirm:"توقف جلسة Colab الحالية؟ ده هيحرر موارد GPU.",sessionStopped:"تم إيقاف الجلسة",stopFailed:"تعذر التأكد من إيقاف الجلسة. راجع سجل التشغيل.",restartConfirm:"تعيد تشغيل نفس النموذج على جلسة Colab جديدة؟",keyConfirm:"تغير مفتاح API المحلي؟ الأدوات الحالية هتحتاج المفتاح الجديد.",publicOnlyError:"الإصدار الأول بيدعم مستودعات Hugging Face العامة فقط.",usagePreset:"وضع الاستخدام",presetCustomized:"مخصص",presetAgent:"وكيل / برمجة",presetAgentDesc:"سياق ديناميكي · حتى قناتين، أكبر سياق لكل طلب · كاش البرومبت مفعّل",presetChat:"محادثة",presetChatDesc:"4 قنوات متوازية · سياق متوازن · كاش البرومبت مفعّل",promptCachingOption:"كاش البرومبت (Prompt caching)",promptCachingHelp:"إعادة استخدام KV cache للأجزاء المشتركة لتسريع المحادثات والوكلاء",recommendedModels:"نماذج موصى بها لكارت الشاشة",recAutoNote:"الوضع AUTO يجرب A100 ← L4 ← T4؛ نعرض النماذج المتوافقة مع T4 كحد أدنى حتى التخصيص",recVerified:"تم التحقق من الأحجام في",recCtxLabel:"سياق",recHeadroomLabel:"هامش VRAM",recSlotsLabel:"قنوات",recSlotLabel:"قناة",elapsedTime:"المدة المنقضية",estComputeUnits:"تقدير وحدات الحوسبة",costEstimateNote:"نطاق تقديري تقريبي · Colab لا يوفّر الاستهلاك الدقيق",roughEstSuffix:"تقدير تقريبي",lastPromptLabel:"آخر طلب",promptShortLabel:"برومبت",cachedShortLabel:"مخبّأ",idleAutoStopTitle:"الإيقاف التلقائي عند الخمول",idleAutoStopHelp:"مفعّل افتراضيًا (30 دقيقة). يوقف جلسة Colab تلقائيًا بعد N دقيقة من الخمول مع عدّ تنازلي ظاهر أولًا؛ ويمكنك تغييره أو تعطيله.",idleAutoStopToggle:"إيقاف تلقائي عند الخمول",idleAutoStopToggleHelp:"يستخدم مسار الإيقاف النظيف الحالي ويلتغي تلقائيًا عند وصول أي طلب جديد",idleAutoStopMinutes:"مهلة الخمول",idleAutoStopBannerTitle:"الجلسة خاملة — عدّ تنازلي للإيقاف التلقائي",idleAutoStopBannerText:"مفيش طلبات حديثة. سيتم إيقاف الجلسة عند انتهاء العدّ التنازلي — أي طلب جديد يلغيه.",presetSelected:"محدد",stateOn:"مفعّل",stateOff:"متوقف",useThisModel:"استخدام هذا النموذج",modelSelected:"محدد",recLoading:"جاري تحميل النماذج الموصى بها…",recEmpty:"لا توجد نماذج مقترحة مناسبة لهذا الكارت. ابحث في Hugging Face أو أدخل المستودع أدناه.",recError:"تعذر تحميل النماذج الموصى بها.",themeLight:"فاتح",themeDark:"داكن",langSwitchLabel:"EN",
+    brandTagline:"شغّل الذكاء الاصطناعي محليًا على GPU من Colab",navModel:"النموذج",navSession:"الجلسة",navPlayground:"ساحة التجربة",gpuRuntime:"موارد GPU",docsSupport:"التوثيق والدعم",alertsLabel:"التنبيهات",modelEyebrow:"النموذج",speedEyebrow:"السرعة",sessionProgressTitle:"تقدم الجلسة",stepAuth:"المصادقة",stepProvision:"تخصيص GPU",stepBuild:"تحميل البناء",stepModel:"تحميل النموذج",stepTunnel:"تشغيل الخادم والنفق",viewSessionDetails:"عرض تفاصيل الجلسة",runtimeLabel:"مدة التشغيل",liveMetrics:"المؤشرات المباشرة",tokensGenerated:"التوكنات المولدة",requestsTitle:"الطلبات",thisSession:"هذه الجلسة",metricsFooterNote:"تقدير تقريبي أثناء نشاط الجلسة",viewHistory:"عرض السجل",logsTitle:"السجلات",filterLogs:"تصفية السجلات…",autoScroll:"تمرير تلقائي",sessionStatusTitle:"الجلسة الحالية",playgroundSoonTitle:"ساحة التجربة غير متاحة بعد",playgroundSoonText:"تحدث مع نموذجك المحلي مباشرة داخل LocalColab. سيتم تفعيل هذه الصفحة في تحديث لاحق.",composerPlaceholder:"اكتب رسالة للنموذج…",composerDisabledReason:"المحادثة غير متاحة بعد.",sendLabel:"إرسال",noRuntime:"لا يوجد GPU",noActiveSession:"لا توجد جلسة نشطة",connectedLabel:"متصل",idleLabel:"خامل",startingLabel:"قيد التشغيل",notSignedIn:"غير مسجل الدخول",signedInToColab:"مسجل في Colab",officialColabCli:"Colab CLI الرسمي",noGpu:"لا يوجد GPU",waitingSession:"في انتظار جلسة",noModelRunning:"لا يوجد نموذج يعمل",selectModelHint:"اختر نموذج GGUF للبدء",loadedAndActive:"محمّل ونشط",downloadingLabel:"جاري التحميل…",dynamicContextSizing:"تحجيم السياق ديناميكيًا",nativeContextLimit:"حد السياق الأصلي للنموذج",noActiveColabSession:"لا توجد جلسة Colab نشطة",signInRequired:"يتطلب تسجيل الدخول",signedInColabSub:"تم تسجيل الدخول إلى Google Colab",awaitingCodeSub:"أدخل كود التفويض",waitingStartShort:"في انتظار البدء",llamaRuntimeSub:"بيئة تشغيل llama.cpp",serverTunnelSub:"llama-server · نفق SSH خاص",endpointHealthy:"نقطة الاتصال سليمة",activeBadge:"نشط",waitingBadge:"انتظار",streamingLive:"بث مباشر",linesWord:"أسطر",lineWord:"سطر",dashRunningSub:"شغّل نماذج الذكاء الاصطناعي محليًا على GPU من Colab.",sessionSubtitle:"راقب الجلسة النشطة ومراحل التشغيل وأدوات التحكم.",playgroundSubtitle:"تحدث مع نموذجك المحلي مباشرة داخل LocalColab.",authSubtitle:"فوّض الوصول إلى Google Colab عبر التدفق الرسمي للـ CLI.",slotsWord:"قنوات",slotWord:"قناة",tokensPerSlot:"توكن / قناة",liveLabel:"مباشر",sessionPrefix:"جلسة",startedLabel:"بدأت منذ",agoLabel:"",
+    hfRepoLabel:"مستودع Hugging Face",searchRepoPlaceholder:"ابحث في Hugging Face أو أدخل owner/model-name…",ggufFileLabel:"ملف GGUF",recommendedBadge:"موصى به",viewAllModels:"عرض جميع النماذج",usagePresetTitle:"وضع الاستخدام",usagePresetSub:"كيف يوزع LocalColab السياق بين الطلبات.",runtimeOptionsTitle:"خيارات التشغيل",chipAgentSlots:"حتى قناتين",autoCtxChip:"سياق تلقائي",chipChatSlots:"4 قنوات",balancedChip:"متوازن",allModelsTitle:"جميع النماذج",allModelsSubtitle:"اختر نموذجًا موثقًا لتحميله وتشغيله في جلسة Colab.",backToRecommended:"العودة للموصى بها",searchModelsPlaceholder:"ابحث في النماذج…",sortLabel:"ترتيب:",sortRecommended:"الموصى بها",sortSizeAsc:"الحجم: الأصغر",sortSizeDesc:"الحجم: الأكبر",sortContextDesc:"السياق: الأعلى",sortNameAsc:"الاسم: أ–ي",filterAll:"الكل",filterFits:"يناسب",filterCoding:"برمجة",filterChat:"محادثة",filterVision:"رؤية",visionBadge:"رؤية",filterSmall:"صغير",modelsWord:"نماذج",modelWord:"نموذج",colModel:"النموذج",colSize:"الحجم",colContext:"السياق",colGpuFit:"التوافق",fitsYourGpu:"يناسب الكارت",tooLargeFor:"كبير على",catalogFooterNote:"أحجام GGUF موثقة من Hugging Face · يتم تحميلها مباشرة داخل جلسة Colab.",noMatchingModels:"لا توجد نماذج تطابق البحث أو الفلتر الحالي.",resetFilters:"إعادة ضبط الفلاتر",ofVram:"من VRAM",contextWord:"سياق",ggufBestFitHint:"توازن مثالي بين الجودة والسرعة — الخيار الموصى به.",ggufCustomHint:"تم اختيار ملف GGUF مخصص. تأكد من توافق VRAM قبل البدء.",
     restartLabel:"إعادة تشغيل",startupProgressTitle:"تقدم التشغيل",runtimeCardTitle:"بيئة التشغيل",stepDownloadBuildColab:"تحميل بناء llama.cpp داخل Colab",stepStartServer:"تشغيل llama-server",stepOpenTunnel:"فتح نفق SSH خاص",readyAccepting:"النموذج جاهز لاستقبال الطلبات",modelServerReady:"خادم النموذج جاهز",startingSessionTitle:"جاري تشغيل جلسة Colab…",reconnectingSessionTitle:"جاري إعادة توصيل النفق…",sessionErrorTitle:"خطأ في الجلسة",idleAutoStopPrompt:"إيقاف الجلسة تلقائيًا عند الخمول لمدة:",minutesWord:"دقيقة",openaiApiTitle:"واجهة متوافقة مع OpenAI",openaiApiSub:"استخدم نقطة الاتصال هذه مع أي أداة تدعم صيغة OpenAI API.",localServerRunning:"● الخادم المحلي يعمل",localOnlyIdle:"محلي فقط",keepPrivateInline:"احفظ هذا المفتاح سريًا — يعمل على هذا الجهاز فقط.",connectToolsTitle:"وصّل أدواتك",connectToolsSub:"اختر أداة لعرض إعداداتها الجاهزة للنسخ.",pasteIntoTool:"الصق هذا الإعداد في إعدادات الأداة.",lastLatencyLabel:"آخر معالجة أولية",requestsSessionLabel:"طلبات هذه الجلسة",cacheHitRateLabel:"نسبة إصابة الكاش",tunnelConnectedTitle:"نفق SSH الخاص متصل",tunnelReconnectingTitle:"جاري إعادة توصيل نفق SSH",tunnelDisconnectedTitle:"نفق SSH الخاص غير متصل",kiloSub:"وكيل VS Code · إعدادات API",continueSub:"VS Code · config.yaml",openWebUiSub:"واجهة ويب · إعدادات الإدارة",privateSshSub:"SSH خاص · محلي فقط",sessionIdLabel:"معرّف الجلسة",
-    newChat:"محادثة جديدة",pgPrivacyNote:"في الذاكرة فقط · لا يُحفظ ولا يُسجَّل",pgStateReady:"جاهز",pgStateNoSession:"لا توجد جلسة",pgStateStarting:"قيد التشغيل",pgStateReconnecting:"إعادة الاتصال",pgStateStopped:"متوقفة",pgEmptyReadyTitle:"ابدأ محادثة جديدة",pgEmptyReadySub:"تصل الردود بثًّا مباشرًا من جلسة Colab GPU النشطة. يبقى السجل في هذه الصفحة فقط.",pgEmptyNoSessionTitle:"لا توجد جلسة نموذج نشطة",pgEmptyNoSessionSub:"شغّل جلسة Colab GPU أولًا للتحدث مع نموذجك المحلي في ساحة التجربة.",pgEmptyStartingTitle:"جاري تشغيل الجلسة…",pgEmptyReconnectingTitle:"جاري إعادة توصيل النفق…",pgEmptyReconnectingSub:"انقطع نفق SSH الخاص مؤقتًا. ستُفتح المحادثة تلقائيًا عند عودة الاتصال.",pgEmptyStoppedTitle:"توقفت الجلسة",pgEmptyStoppedSub:"توقفت جلسة النموذج أو واجهت خطأً. راجع تفاصيل الجلسة أو ابدأ جلسة جديدة للمتابعة.",pgReasonReady:"Enter للإرسال · Shift + Enter لسطر جديد",pgReasonStreaming:"جاري توليد الرد… اضغط إيقاف للإلغاء.",pgReasonNoSession:"لا توجد جلسة نشطة — ابدأ جلسة لتفعيل المحادثة.",pgReasonStarting:"الجلسة قيد التشغيل — ستُتاح المحادثة عند الجاهزية.",pgReasonReconnecting:"جاري إعادة توصيل النفق — انتظر لحظة…",pgReasonStopped:"الجلسة متوقفة أو غير متاحة — أعد التشغيل أو ابدأ جلسة جديدة.",chooseModelBtn:"اختر نموذجًا",viewSessionBtn:"عرض الجلسة",stopGeneration:"إيقاف",noModelShort:"لا يوجد نموذج",youBadge:"أنت",generatingLive:"جاري التوليد…",stoppedBadge:"تم الإيقاف",errorBadge:"خطأ",tokensWord:"توكن",pgStarterCsv:"اكتب دالة Python لقراءة ملف CSV",pgStarterCache:"اشرح التخزين المؤقت KV prompt caching ببساطة",pgStarterApi:"اعرض مثال curl للرابط /v1/chat/completions",pgCopyCodeLabel:"نسخ",pgEmptyStreamError:"أرجع النموذج ردًا فارغًا.",
-    histSessionsLabel:"الجلسات",histGpuTimeLabel:"إجمالي وقت GPU",histEstUnitsLabel:"الوحدات التقديرية",histTokensActiveNote:"عدّاد الجلسة الحالية",histThisWeekSuffix:"آخر 7 أيام",histTimedSessionsWord:"جلسات محسوبة الوقت",histNoTimedSessions:"لا توجد جلسات مكتملة بعد",searchSessionsPlaceholder:"ابحث في الجلسات…",histAllStatuses:"كل الحالات",histStatusStopped:"متوقفة",histStatusExpired:"منتهية",histColDate:"التاريخ",histColDuration:"المدة",histColStatus:"الحالة",histColActions:"الإجراءات",histToday:"اليوم",histYesterday:"أمس",histViewLogs:"عرض السجل",histDelete:"حذف",histRemoveRecord:"إزالة السجل",histNoMatches:"لا توجد جلسات تطابق الفلتر الحالي.",prevPage:"السابق",nextPage:"التالي",settingsAccountTitle:"الحساب",settingsThemeSub:"اختر مظهر LocalColab على هذا الجهاز.",settingsLangSub:"لغة الواجهة. يمكنك التبديل في أي وقت.",settingsDefaultsTitle:"إعدادات الجلسة الافتراضية",settingsDefaultsSub:"تُطبَّق على الجلسات الجديدة ويمكن تعديلها لكل جلسة.",settingsNotifsSub:"سجل دائم للتنبيهات والأخطاء وتحديثات الجلسات.",openAlertsBtn:"فتح التنبيهات",settingsBuildTitle:"البناء (Build)",cacheSizeLabel:"حجم الكاش",settingsAboutTitle:"حول",settingsSecurityLine:"الأمان: وصول محلي فقط، وسياسة CSP صارمة، ودون تخزين بيانات الاعتماد.",githubRepoBtn:"مستودع GitHub",refreshSignIn:"تحديث الدخول",connectedAsPrefix:"متصل بحساب",historyTitleClean:"السجل",historySubtitleClean:"راجع جلسات النماذج السابقة وقم بإدارتها.",settingsTitleClean:"الإعدادات",settingsSubtitleClean:"أدر حسابك والمظهر وإعدادات الجلسة الافتراضية والبناء."
+    newChat:"محادثة جديدة",pgPrivacyNote:"في الذاكرة فقط · لا يُحفظ ولا يُسجَّل",pgStateReady:"جاهز",pgStateNoSession:"لا توجد جلسة",pgStateStarting:"قيد التشغيل",pgStateReconnecting:"إعادة الاتصال",pgStateStopped:"متوقفة",pgEmptyReadyTitle:"ابدأ محادثة جديدة",pgEmptyReadySub:"تصل الردود بثًّا مباشرًا من جلسة Colab GPU النشطة. يبقى السجل في هذه الصفحة فقط.",pgEmptyNoSessionTitle:"لا توجد جلسة نموذج نشطة",pgEmptyNoSessionSub:"شغّل جلسة Colab GPU أولًا للتحدث مع نموذجك المحلي في ساحة التجربة.",pgEmptyStartingTitle:"جاري تشغيل الجلسة…",pgEmptyReconnectingTitle:"جاري إعادة توصيل النفق…",pgEmptyReconnectingSub:"انقطع نفق SSH الخاص مؤقتًا. ستُفتح المحادثة تلقائيًا عند عودة الاتصال.",pgEmptyStoppedTitle:"توقفت الجلسة",pgEmptyStoppedSub:"توقفت جلسة النموذج أو واجهت خطأً. راجع تفاصيل الجلسة أو ابدأ جلسة جديدة للمتابعة.",pgReasonReady:"Enter للإرسال · Shift + Enter لسطر جديد",pgReasonStreaming:"جاري توليد الرد… اضغط إيقاف للإلغاء.",pgReasonNoSession:"لا توجد جلسة نشطة — ابدأ جلسة لتفعيل المحادثة.",pgReasonStarting:"الجلسة قيد التشغيل — ستُتاح المحادثة عند الجاهزية.",pgReasonReconnecting:"جاري إعادة توصيل النفق — انتظر لحظة…",pgReasonStopped:"الجلسة متوقفة أو غير متاحة — أعد التشغيل أو ابدأ جلسة جديدة.",chooseModelBtn:"اختر نموذجًا",viewSessionBtn:"عرض الجلسة",stopGeneration:"إيقاف",noModelShort:"لا يوجد نموذج",youBadge:"أنت",generatingLive:"جاري التوليد…",stoppedBadge:"تم الإيقاف",errorBadge:"خطأ",tokensWord:"توكن",pgStarterCsv:"اكتب دالة Python لقراءة ملف CSV",pgStarterCache:"اشرح التخزين المؤقت KV prompt caching ببساطة",pgStarterApi:"اعرض مثال curl للرابط /v1/chat/completions",pgCopyCodeLabel:"نسخ",pgEmptyStreamError:"أرجع النموذج ردًا فارغًا.",pgAttachImage:"إرفاق صورة",pgRemoveImage:"إزالة",pgAttachDisabledTextOnly:"نموذج نصي فقط — يتطلب نموذج رؤية لإرفاق الصور",pgAttachDisabledNoSession:"شغّل نموذج رؤية لإرفاق الصور",pgAttachDisabledStarting:"متاح بعد جاهزية نموذج الرؤية",pgAttachDisabledReconnecting:"جاري إعادة توصيل النفق — إرفاق الصور متوقف مؤقتًا",pgAttachDisabledStopped:"الجلسة متوقفة — شغّل نموذج رؤية لإرفاق الصور",pgAttachBadType:"صيغة صورة غير مدعومة. استخدم PNG أو JPEG أو WebP أو GIF.",pgAttachTooMany:"يمكنك إرفاق حتى 4 صور لكل رسالة.",pgAttachTooLarge:"حجم الصورة لا يزال كبيرًا بعد التصغير (الحد الأقصى 8 ميجابايت).",pgAttachReadError:"تعذّر قراءة ملف الصورة المحدد.",pgAttachDownscaled:"تم التصغير",pgAttachedImagesLabel:"صورة مرفقة",
+    histSessionsLabel:"الجلسات",histGpuTimeLabel:"إجمالي وقت GPU",histEstUnitsLabel:"الوحدات التقديرية",histTokensActiveNote:"عدّاد الجلسة الحالية",histThisWeekSuffix:"آخر 7 أيام",histTimedSessionsWord:"جلسات محسوبة الوقت",histNoTimedSessions:"لا توجد جلسات مكتملة بعد",searchSessionsPlaceholder:"ابحث في الجلسات…",histAllStatuses:"كل الحالات",histStatusStopped:"متوقفة",histStatusExpired:"منتهية",histColDate:"التاريخ",histColDuration:"المدة",histColStatus:"الحالة",histColActions:"الإجراءات",histToday:"اليوم",histYesterday:"أمس",histViewLogs:"عرض السجل",histDelete:"حذف",histRemoveRecord:"إزالة السجل",histNoMatches:"لا توجد جلسات تطابق الفلتر الحالي.",prevPage:"السابق",nextPage:"التالي",settingsAccountTitle:"الحساب",settingsThemeSub:"اختر مظهر LocalColab على هذا الجهاز.",settingsLangSub:"لغة الواجهة. يمكنك التبديل في أي وقت.",settingsDefaultsTitle:"إعدادات الجلسة الافتراضية",settingsDefaultsSub:"تُطبَّق على الجلسات الجديدة ويمكن تعديلها لكل جلسة.",settingsNotifsSub:"سجل دائم للتنبيهات والأخطاء وتحديثات الجلسات.",openAlertsBtn:"فتح التنبيهات",settingsBuildTitle:"البناء (Build)",cacheSizeLabel:"حجم الكاش",settingsAboutTitle:"حول",settingsSecurityLine:"الأمان: وصول محلي فقط، وسياسة CSP صارمة، ودون تخزين بيانات الاعتماد.",githubRepoBtn:"مستودع GitHub",refreshSignIn:"تحديث الدخول",connectedAsPrefix:"متصل بحساب",historyTitleClean:"السجل",historySubtitleClean:"راجع جلسات النماذج السابقة وقم بإدارتها.",settingsTitleClean:"الإعدادات",settingsSubtitleClean:"أدر حسابك والمظهر وإعدادات الجلسة الافتراضية والبناء.",cliVersionNoticeTitle:"تحذير إصدار Google Colab CLI",cliV1MigrationTitle:"مطلوب الترحيل إلى google-colab-cli 1.0.0",cliV1ConfirmBtn:"أكملت إعداد colab auth ومشروع GCP",cliV1DisableBtn:"تعطيل وضع 1.0.0",cliV1EnabledToast:"تم تأكيد وضع الترحيل 1.0.0.",cliV1DisabledToast:"تم تعطيل وضع الترحيل 1.0.0.",publicApiToggleTitle:"التخصيص عبر واجهة Colab الرسمية",publicApiToggleHelp:"خيار اختياري: يطلب كروت GPU (بتدرج A100 ← L4 ← T4) عبر colaboratory.googleapis.com بدلًا من /tun/m/assign القديم. طلب واحد لكل درجة بدون إعادة محاولة.",gcpQuotaProjectLabel:"معرّف مشروع الحصة على GCP",gcpQuotaProjectHelp:"المشروع المفعّل عليه colaboratory.googleapis.com (يُرسل في ترويسة X-Goog-User-Project).",saveBtn:"حفظ",publicApiScopeWarnTitle:"صلاحية colaboratory مفقودة",publicApiScopeWarnText:"تسجيل الدخول الحالي لا يتضمن صلاحية colaboratory المطلوبة. سجّل الخروج وأعد تسجيل الدخول بحساب Google قبل بدء الجلسة.",publicApiGuideTitle:"إعداد لمرة واحدة (يدوي)",publicApiStep1:"اختر أو أنشئ مشروع Google Cloud (GCP) وأدخل معرّف المشروع (Project ID) أعلاه.",publicApiStep2:"فعّل خدمة colaboratory.googleapis.com في هذا المشروع من Cloud Console أو عبر الأمر:",publicApiStep3:"تأكد أن تسجيل الدخول يتضمن صلاحية colaboratory (عند الحاجة، سجّل الخروج ثم سجّل الدخول بـ Google مرة أخرى).",publicApiGuideSafety:"لا ينفّذ LocalColab أي إعداد GCP أو مصادقة في الخلفية ولا يلتقط الأكواد أو الرموز في السجلات. يرسل طلبًا واحدًا لكل درجة بدون إعادة محاولة، وأي نزول لدرجة أقل يظهر بوضوح للمستخدم.",gpuOptAuto:"AUTO (A100 → L4 → T4)",gpuOptA100:"A100 (→ L4 → T4)",gpuOptL4:"L4 (→ T4)",gpuOptT4:"T4 (لا توجد درجة أقل)",gpuChainHintAuto:"سلسلة البدائل: A100 ← L4 ← T4 (طلب واحد لكل درجة عند نقص السعة فقط؛ يتم تخطي أي كارت لا يكفي لحجم النموذج).",gpuChainHintA100:"سلسلة البدائل: A100 ← L4 ← T4 (يجرب A100 أولًا ثم ينزل عند نقص السعة فقط؛ ليس صامتًا أبدًا).",gpuChainHintL4:"سلسلة البدائل: L4 ← T4 (يجرب L4 أولًا ثم ينزل إلى T4 عند نقص السعة فقط؛ ليس صامتًا أبدًا).",gpuChainHintT4:"السلسلة: T4 فقط (لا توجد درجة أقل من T4؛ يتوقف عند نقص السعة).",gpuDowngradedBadge:"تم التخفيض",gpuDowngradeNoticeTitle:"تم النزول لدرجة GPU أقل",gpuChainLabel:"سلسلة GPU",gpuAttemptAllocated:"تم التخصيص",gpuAttemptCapacity:"لا توجد سعة",gpuAttemptSkippedFit:"تم التخطي (النموذج أكبر من VRAM)",gpuAttemptIneligible:"غير مؤهل",gpuAttemptStopped:"توقف"
   }
 };
 
@@ -27,6 +27,9 @@ let socket;
 let searchResults = [];
 let loadedFiles = [];
 let loadedRepoId = "";
+let loadedRepoVision = false;
+let loadedMmproj = null;
+let loadedMmprojFiles = [];
 let repoLoadTimer = null;
 let lastOpenedAuthUrl = "";
 let pasteVerifyTimer = null;
@@ -41,19 +44,27 @@ let lastRecError = "";
 let lastRecGpu = "AUTO";
 let highlightTimer = null;
 let lastStateData = null;
-let metricsWindowSec = 300;
+const LIVE_METRICS_WINDOW_SEC = 60;
 let speedSamples = [];
 let lastSampleSessionKey = "";
 let streamConnected = false;
+let hadSocketDisconnect = false;
 let lastLoadedRecommendedFilename = "";
 let catalogFilter = "all";
 let catalogSearch = "";
 let catalogSort = "recommended";
 let playgroundMessages = [];
+let playgroundPendingImages = [];
+let playgroundAttachSeq = 0;
 let playgroundStreaming = false;
 let playgroundAbortController = null;
 let playgroundHadActiveSession = false;
 let playgroundMsgSeq = 0;
+const PG_MAX_ATTACH_IMAGES = 4;
+const PG_MAX_IMAGE_DIM = 1280;
+const PG_DOWNSCALE_FILE_BYTES = 1.5 * 1024 * 1024;
+const PG_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const PG_ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 let historyEntries = [];
 let historySearch = "";
 let historyStatusFilter = "all";
@@ -61,14 +72,34 @@ let historySortDesc = true;
 let historyPage = 1;
 const HISTORY_PAGE_SIZE = 10;
 const VALID_TABS = new Set(["dashboard", "model", "all-models", "session", "playground", "connection", "history", "settings", "auth", "notifications"]);
-const GPU_CU_RANGES = { T4: [1.5, 2.5], L4: [4.0, 6.0] };
+const GPU_CU_RANGES = { T4: [1.5, 2.5], L4: [4.0, 6.0], A100: [10.0, 15.0] };
 function resolveClientGpuTier(gpu, gpuName){
   for(const raw of [gpu,gpuName]){
     const up=String(raw||"").trim().toUpperCase();
-    if(up==="T4"||up.includes("T4"))return "T4";
+    if(up==="A100"||up.includes("A100"))return "A100";
     if(up==="L4"||up.includes("L4"))return "L4";
+    if(up==="T4"||up.includes("T4"))return "T4";
   }
   return null;
+}
+function formatGpuAttemptStatus(att){
+  const st=String(att?.status||"").toLowerCase();
+  const reason=att?.reason?` (${att.reason})`:"";
+  if(st==="allocated")return t("gpuAttemptAllocated");
+  if(st==="capacity")return `${t("gpuAttemptCapacity")}${reason}`;
+  if(st==="skipped_fit")return t("gpuAttemptSkippedFit");
+  if(st==="ineligible")return t("gpuAttemptIneligible");
+  if(st==="stopped")return `${t("gpuAttemptStopped")}${reason}`;
+  return st||"—";
+}
+function updateGpuFallbackHints(selectedOverride=null){
+  const selModel=String(selectedOverride||$("gpu-selection")?.value||"AUTO").toUpperCase();
+  const keyMap={AUTO:"gpuChainHintAuto",A100:"gpuChainHintA100",L4:"gpuChainHintL4",T4:"gpuChainHintT4"};
+  const text=t(keyMap[selModel]||"gpuChainHintAuto");
+  for(const id of ["gpu-fallback-hint","settings-gpu-fallback-hint"]){
+    const el=$(id);
+    if(el)el.textContent=text;
+  }
 }
 function formatElapsed(totalSeconds){
   const sec=Math.max(0,Math.floor(Number(totalSeconds||0)));
@@ -115,6 +146,7 @@ function renderLiveSessionTimers(){
   }
   if(costEl)costEl.textContent=costText;
   if(sessCostEl)sessCostEl.textContent=costText;
+  renderMetricsChart();
 }
 function renderIdleBanner(){
   const banner=$("idle-warning");
@@ -317,7 +349,7 @@ function setActiveNav(name){
   renderPageHeader();
 }
 function syncToggleStates(){
-  for(const [inputId,stateId] of [["prompt-caching","prompt-caching-state"],["settings-prompt-caching","settings-prompt-caching-state"],["idle-auto-stop-enabled","idle-auto-stop-state"],["drive-upload","drive-upload-state"]]){
+  for(const [inputId,stateId] of [["prompt-caching","prompt-caching-state"],["settings-prompt-caching","settings-prompt-caching-state"],["idle-auto-stop-enabled","idle-auto-stop-state"],["drive-upload","drive-upload-state"],["settings-use-public-api","settings-use-public-api-state"]]){
     const input=$(inputId);
     const stateEl=$(stateId);
     if(!input||!stateEl)continue;
@@ -414,6 +446,8 @@ function applyLanguage(lang){
   const revealLbl=$("reveal-key-label");
   if(revealLbl)revealLbl.textContent=keyVisible?t("hideKey"):t("revealKey");
   updatePerSlotContext();
+  updateGpuFallbackHints();
+  updateVramWarning();
   if(lastRecError)renderRecommendationsError(lastRecGpu);
   else if(lastRecPayload)renderRecommendations(lastRecPayload);
   updateGgufHint();
@@ -501,7 +535,7 @@ function renderSidebarCards(session, auth){
   }
   if(authFoot)authFoot.textContent=t("localOnly");
 }
-function recordSpeedSample(session){
+function recordSpeedSample(session, opts={}){
   const s=session||{};
   const status=s.status||"idle";
   const key=s.session_name||s.started_at||"";
@@ -516,11 +550,11 @@ function recordSpeedSample(session){
   const ts=Date.now();
   const speed=Math.max(0,Number(s.generation_speed||0));
   const last=speedSamples[speedSamples.length-1];
-  if(!last||ts-last.ts>=2000||Math.abs(speed-last.speed)>0.01){
+  if(opts.force||!last||ts-last.ts>=2000||Math.abs(speed-last.speed)>0.01){
     speedSamples.push({ts,speed});
   }
-  const cutoff=ts-3600*1000;
-  while(speedSamples.length>500||(speedSamples.length>2&&speedSamples[0].ts<cutoff)){
+  const cutoff=ts-LIVE_METRICS_WINDOW_SEC*1000;
+  while(speedSamples.length>240||(speedSamples.length>2&&speedSamples[0].ts<cutoff)){
     speedSamples.shift();
   }
 }
@@ -560,10 +594,10 @@ function renderMetricsChart(){
   if(callout)callout.textContent=`${currentSpeed.toFixed(1)} tok/s`;
   if(livePill){
     livePill.textContent=`● ${running?t("liveLabel"):t("idleLabel")}`;
-    livePill.className=`seg-live ${running?"status-running":"status-idle"}`;
+    livePill.className=`status-pill ${running?"status-running":"status-idle"}`;
   }
   const now=Date.now();
-  const winMs=metricsWindowSec*1000;
+  const winMs=LIVE_METRICS_WINDOW_SEC*1000;
   const inWin=speedSamples.filter(p=>p.ts>=now-winMs);
   renderSpeedSparkline(inWin.length?inWin:speedSamples);
   if(!grid||!line||!area||!dot)return;
@@ -591,11 +625,11 @@ function renderMetricsChart(){
     lbl.textContent=String(Math.round(frac*yMax));
     grid.append(lbl);
   }
-  const tickCount=5;
+  const tickCount=4;
   for(let i=0;i<=tickCount;i++){
     const frac=i/tickCount;
     const x=left+frac*w;
-    const secAgo=metricsWindowSec*(1-frac);
+    const secAgo=LIVE_METRICS_WINDOW_SEC*(1-frac);
     const lbl=document.createElementNS(svgNS,"text");
     lbl.setAttribute("x",x.toFixed(1));
     lbl.setAttribute("y",String(bottom+22));
@@ -670,9 +704,11 @@ function updateDashTimeline(data){
   const authPct=auth.authenticated?100:(auth.awaiting_code||auth.status==="authenticating"?50:0);
   const authSub=auth.authenticated?(auth.email||t("signedInColabSub")):(auth.awaiting_code?t("awaitingCodeSub"):t("signInRequired"));
   const vramTotal=Number(s.vram_total_gb||0);
-  const provSub=sp.provision>0?`${s.gpu_name||s.gpu||"GPU"}${vramTotal?` · ${Math.round(vramTotal)} GB`:""}`:t("waitingStartShort");
+  const chainArr=Array.isArray(s.gpu_chain)?s.gpu_chain:[];
+  const downgradedNote=s.gpu_downgraded&&chainArr.length?` (${t("gpuDowngradedBadge")}: ${chainArr[0]} → ${s.gpu||""})`:"";
+  const provSub=sp.provision>0?`${s.gpu_name||s.gpu||"GPU"}${vramTotal?` · ${Math.round(vramTotal)} GB`:""}${downgradedNote}`:(chainArr.length?chainArr.join(" → "):t("waitingStartShort"));
   const buildSub=sp.build>=100?`${t("llamaRuntimeSub")} · ${t("ready")}`:t("llamaRuntimeSub");
-  const modelSub=s.filename?s.filename:(s.repo_id||t("waitingStartShort"));
+  const modelSub=status==="downloading_model"&&s.message?s.message:(s.filename?(s.mmproj_filename?`${s.filename} + ${s.mmproj_filename}`:s.filename):(s.repo_id||t("waitingStartShort")));
   const tunnelSub=running?`llama-server · ${t("connectedLabel")}`:t("serverTunnelSub");
   const readyPct=running?100:overall;
   setDashStep("auth",authPct,authSub);
@@ -721,6 +757,19 @@ function renderDashboardState(data){
   if(gpuDot)gpuDot.classList.toggle("is-on",running);
   const gpuNameEl=$("stat-gpu-name");
   if(gpuNameEl)gpuNameEl.textContent=running?"Colab GPU":(s.gpu_name||t("waitingSession"));
+  const fbBadge=$("stat-gpu-fallback");
+  if(fbBadge){
+    const chainArr=Array.isArray(s.gpu_chain)?s.gpu_chain:[];
+    if(s.gpu_downgraded&&chainArr.length&&s.gpu){
+      fbBadge.hidden=false;
+      fbBadge.textContent=`${t("gpuDowngradedBadge")}: ${chainArr[0]} → ${s.gpu}`;
+      fbBadge.title=s.gpu_fallback_summary||"";
+    }else{
+      fbBadge.hidden=true;
+      fbBadge.textContent="";
+      fbBadge.title="";
+    }
+  }
   const activeModelEl=$("active-model");
   if(activeModelEl){
     activeModelEl.textContent=s.repo_id||t("noModelRunning");
@@ -729,6 +778,7 @@ function renderDashboardState(data){
   const quant=extractQuantLabel(s.filename);
   const quantEl=$("stat-model-quant");
   if(quantEl){quantEl.hidden=!quant;quantEl.textContent=quant;}
+  setVisionBadgeState($("stat-model-vision"),!!s.repo_id&&s.vision===true,s.mmproj_filename?{filename:s.mmproj_filename,size_bytes:s.mmproj_size_bytes}:null);
   const modelFileEl=$("stat-model-file");
   if(modelFileEl){
     modelFileEl.textContent=s.filename?`${s.filename} · llama.cpp`:t("selectModelHint");
@@ -765,9 +815,10 @@ function renderDashboardState(data){
     if(s.sizing_summary)ctxEl.textContent=s.sizing_summary;
     else if(totalCtx>0)ctxEl.textContent=`${perSlot.toLocaleString()} × ${parallelCount} ${parallelCount===1?t("slotWord"):t("slotsWord")}`;
     else ctxEl.textContent="—";
+    ctxEl.title=s.sizing_summary||"";
   }
   if(ctxMetaEl){
-    ctxMetaEl.textContent=perSlot>0?`${perSlot.toLocaleString()} ${t("tokensPerSlot")}`:t("dynamicContextSizing");
+    ctxMetaEl.textContent=perSlot>0?`${perSlot.toLocaleString()} ${t("tokensPerSlot")}${s.native_context_capped?` · ${t("nativeContextLimit")}`:""}`:t("dynamicContextSizing");
   }
   const speedEl=$("stat-speed");
   if(speedEl)speedEl.textContent=Number(s.generation_speed||0).toFixed(1);
@@ -859,9 +910,11 @@ function renderSessionView(data){
   const authPct=auth.authenticated?100:(auth.awaiting_code||auth.status==="authenticating"?50:0);
   const authSub=auth.authenticated?(auth.email||t("signedInColabSub")):(auth.awaiting_code?t("awaitingCodeSub"):t("signInRequired"));
   const vramTotal=Number(s.vram_total_gb||0);
-  const provSub=sp.provision>0?`${s.gpu_name||s.gpu||"GPU"}${vramTotal?` · ${Math.round(vramTotal)} GB VRAM`:""}`:t("waitingStartShort");
+  const chainArr=Array.isArray(s.gpu_chain)?s.gpu_chain:[];
+  const downgradedNote=s.gpu_downgraded&&chainArr.length?` (${t("gpuDowngradedBadge")}: ${chainArr[0]} → ${s.gpu||""})`:"";
+  const provSub=sp.provision>0?`${s.gpu_name||s.gpu||"GPU"}${vramTotal?` · ${Math.round(vramTotal)} GB VRAM`:""}${downgradedNote}`:(chainArr.length?chainArr.join(" → "):t("waitingStartShort"));
   const buildSub=sp.build>=100?`${t("llamaRuntimeSub")} · ${t("ready")}`:t("llamaRuntimeSub");
-  const modelSub=s.filename?s.filename:(s.repo_id||t("waitingStartShort"));
+  const modelSub=status==="downloading_model"&&s.message?s.message:(s.filename?(s.mmproj_filename?`${s.filename} + ${s.mmproj_filename}`:s.filename):(s.repo_id||t("waitingStartShort")));
   const serverPct=running||["starting_server","saving_build","connecting_tunnel","reconnecting"].includes(status)?100:(sp.model>=100&&starting?50:0);
   const serverSub=running&&s.context?`ctx ${Number(s.context).toLocaleString()} · ${Number(s.parallel||1)} ${Number(s.parallel||1)===1?t("slotWord"):t("slotsWord")}`:"llama-server";
   const tunnelConnected=conn.tunnel_status==="connected";
@@ -899,6 +952,7 @@ function renderSessionView(data){
   const quant=extractQuantLabel(s.filename);
   const rtQuant=$("session-rt-quant");
   if(rtQuant){rtQuant.hidden=!quant;rtQuant.textContent=quant;}
+  setVisionBadgeState($("session-rt-vision"),!!(s.filename||s.repo_id)&&s.vision===true,s.mmproj_filename?{filename:s.mmproj_filename,size_bytes:s.mmproj_size_bytes}:null);
   const rtCtx=$("session-rt-ctx");
   if(rtCtx)rtCtx.textContent=s.context?Number(s.context).toLocaleString():"—";
   const rtSlots=$("session-rt-slots");
@@ -919,13 +973,48 @@ function renderSessionView(data){
   const sessPcState=$("session-prompt-cache-state");
   if(sessPc)sessPc.checked=pcOn;
   if(sessPcState){sessPcState.textContent=pcOn?t("stateOn"):t("stateOff");sessPcState.classList.toggle("is-on",pcOn);}
-  const idleOn=data?.settings?!!data.settings.idle_auto_stop_enabled:!!$("idle-auto-stop-enabled")?.checked;
+  const idleOn=data?.settings?data.settings.idle_auto_stop_enabled!==false:!!$("idle-auto-stop-enabled")?.checked;
   const idleMin=data?.settings?Number(data.settings.idle_auto_stop_minutes||30):Number($("idle-auto-stop-minutes")?.value||30);
   const sessIdle=$("session-idle-enabled");
   const sessIdleState=$("session-idle-state");
   if(sessIdle)sessIdle.checked=idleOn;
   if(sessIdleState){sessIdleState.textContent=idleOn?t("stateOn"):t("stateOff");sessIdleState.classList.toggle("is-on",idleOn);}
   syncIdleDurationButtons(idleMin,idleOn);
+  const downNotice=$("session-downgrade-notice");
+  const downText=$("session-downgrade-text");
+  if(downNotice&&downText){
+    if(s.gpu_downgraded){
+      downNotice.hidden=false;
+      downText.textContent=s.gpu_fallback_summary||`${chainArr[0]||""} → ${s.gpu||""}`;
+    }else{
+      downNotice.hidden=true;
+      downText.textContent="";
+    }
+  }
+  const traceBox=$("session-gpu-trace");
+  const traceChain=$("session-gpu-chain-text");
+  const traceChips=$("session-gpu-attempt-chips");
+  const attemptsArr=Array.isArray(s.gpu_attempts)?s.gpu_attempts:[];
+  if(traceBox&&traceChain&&traceChips){
+    if(attemptsArr.length>0||chainArr.length>0){
+      traceBox.hidden=false;
+      traceChain.textContent=chainArr.length?chainArr.join(" → "):"—";
+      traceChips.replaceChildren();
+      for(const att of attemptsArr){
+        const chip=document.createElement("span");
+        const st=String(att?.status||"").toLowerCase();
+        const cls=st==="allocated"?"is-allocated":st==="capacity"?"is-capacity":(st==="skipped_fit"||st==="ineligible")?"is-skipped":"is-stopped";
+        chip.className=`gpu-attempt-chip ${cls}`;
+        chip.textContent=`${att?.tier||"?"}: ${formatGpuAttemptStatus(att)}`;
+        if(att?.message)chip.title=String(att.message);
+        traceChips.append(chip);
+      }
+    }else{
+      traceBox.hidden=true;
+      traceChain.textContent="";
+      traceChips.replaceChildren();
+    }
+  }
 }
 function getToolSnippetConfig(tool){
   const baseUrl=$("base-url")?.textContent?.trim()||"http://127.0.0.1:8765/v1";
@@ -1052,12 +1141,14 @@ function updateState(data){
     renderUsagePreset(currentUsagePreset);
     const autoStopEl=$("idle-auto-stop-enabled");
     const autoStopMinEl=$("idle-auto-stop-minutes");
-    if(autoStopEl)autoStopEl.checked=!!data.settings.idle_auto_stop_enabled;
+    const autoStopOn=data.settings.idle_auto_stop_enabled!==false;
+    if(autoStopEl)autoStopEl.checked=autoStopOn;
     if(autoStopMinEl){
       autoStopMinEl.value=String(data.settings.idle_auto_stop_minutes||30);
-      autoStopMinEl.disabled=!data.settings.idle_auto_stop_enabled;
+      autoStopMinEl.disabled=!autoStopOn;
     }
     updatePerSlotContext();
+    updateGpuFallbackHints(data.settings.gpu_selection||"AUTO");
     updateVramWarning();
     syncToggleStates();
     const activeTierKey=`${data.settings.gpu_selection||"AUTO"}:${s.gpu||""}:${running?"1":"0"}`;
@@ -1150,13 +1241,47 @@ function openAuthUrlOnce(url){
   lastOpenedAuthUrl=url;
   window.open(url,"_blank","noopener,noreferrer");
 }
+function renderCliVersionNotice(auth){
+  const hasErr=!!auth?.cli_version_error;
+  const isV1=!!auth?.cli_v1_detected;
+  const show=hasErr||isV1;
+  const steps=Array.isArray(auth?.cli_migration_steps)?auth.cli_migration_steps:[];
+  const needsConfirm=isV1&&(!auth?.cli_v1_migration_enabled||!!auth?.cli_v1_reauth_required);
+  const canDisable=!!auth?.cli_v1_migration_enabled;
+  const msgText=hasErr?String(auth.cli_version_error):(isV1?(needsConfirm?"google-colab-cli 1.0.0+ detected. Complete the manual steps below before using LocalColab.":"google-colab-cli 1.0.0+ migration mode is enabled. LocalColab never runs auth/init commands silently or captures codes/tokens."):"");
+  for(const [boxId,titleId,txtId,stepsId,confirmId,disableId] of [
+    ["auth-cli-version-notice","auth-cli-version-notice-title","auth-cli-version-notice-text","auth-cli-version-notice-steps","auth-v1-confirm","auth-v1-disable"],
+    ["settings-cli-version-notice","settings-cli-version-notice-title","settings-cli-version-notice-text","settings-cli-version-notice-steps","settings-v1-confirm","settings-v1-disable"],
+  ]){
+    const box=$(boxId);if(box)box.hidden=!show;
+    const titleEl=$(titleId);if(titleEl)titleEl.textContent=isV1?t("cliV1MigrationTitle"):t("cliVersionNoticeTitle");
+    const txt=$(txtId);if(txt)txt.textContent=msgText;
+    const stepsEl=$(stepsId);
+    if(stepsEl){
+      stepsEl.textContent="";
+      const showSteps=show&&isV1&&steps.length>0;
+      stepsEl.hidden=!showSteps;
+      if(showSteps){
+        for(const s of steps){
+          const li=document.createElement("li");
+          li.textContent=String(s);
+          stepsEl.append(li);
+        }
+      }
+    }
+    const cBtn=$(confirmId);if(cBtn)cBtn.hidden=!needsConfirm;
+    const dBtn=$(disableId);if(dBtn)dBtn.hidden=!canDisable;
+  }
+}
 function renderAuthStorageState(auth){
   const err=auth?.storage_error||"";
+  const cliBlocked=!!auth?.cli_version_error||!!auth?.cli_v1_detected;
   for(const [boxId,txtId,btnId] of [["auth-storage-error","auth-storage-error-text","auth-start"],["settings-auth-storage-error","settings-auth-storage-error-text","settings-auth-start"]]){
     const box=$(boxId);if(box)box.hidden=!err;
     const txt=$(txtId);if(txt)txt.textContent=err;
-    const btn=$(btnId);if(btn)btn.disabled=auth?.storage_writable===false;
+    const btn=$(btnId);if(btn)btn.disabled=auth?.storage_writable===false||cliBlocked;
   }
+  renderCliVersionNotice(auth||{});
 }
 function showAuthControls(data){
   const waiting=!!data.awaiting_code||data.status==="awaiting_code";
@@ -1399,20 +1524,33 @@ function renderHistory(items){
     badge.textContent=deriveBadgeText({name:shortName});
     const mInfo=document.createElement("div");
     mInfo.className="hist-model-info";
+    const mTitleRow=document.createElement("div");
+    mTitleRow.className="hist-model-title-row";
     const mTitle=document.createElement("b");
     mTitle.className="ltr-val";
     mTitle.textContent=shortName;
     mTitle.title=item.repo_id||"";
+    mTitleRow.append(mTitle);
+    if(item.vision===true)mTitleRow.append(makeVisionBadge());
     const mSub=document.createElement("small");
     mSub.className="ltr-val";
     mSub.textContent=item.quantization||extractQuantLabel(item.filename)||"—";
-    mInfo.append(mTitle,mSub);
+    mInfo.append(mTitleRow,mSub);
     modelCell.append(badge,mInfo);
 
     // GPU cell
     const gpuCell=document.createElement("span");
-    gpuCell.className="hist-gpu-chip ltr-val";
-    gpuCell.textContent=item.gpu_allocated||item.gpu_selection||"AUTO";
+    const finalGpu=item.gpu_allocated||item.gpu_selection||"AUTO";
+    const isDowngraded=item.gpu_downgraded===true;
+    gpuCell.className=`hist-gpu-chip ltr-val${isDowngraded?" is-downgraded":""}`;
+    const histChain=Array.isArray(item.gpu_chain)?item.gpu_chain:[];
+    if(isDowngraded&&histChain.length&&item.gpu_allocated){
+      gpuCell.textContent=`${item.gpu_allocated} ↓`;
+      gpuCell.title=item.gpu_fallback_summary||`${histChain[0]} → ${item.gpu_allocated}`;
+    }else{
+      gpuCell.textContent=finalGpu;
+      if(item.gpu_fallback_summary)gpuCell.title=item.gpu_fallback_summary;
+    }
 
     // Duration cell
     const durSec=historyEntryDurationSec(item);
@@ -1488,6 +1626,13 @@ function renderHistory(items){
     }
 
     row.append(dateCell,modelCell,gpuCell,durCell,reqCell,stPill,actions);
+    const histAttempts=Array.isArray(item.gpu_attempts)?item.gpu_attempts:[];
+    if(item.gpu_fallback_summary||histAttempts.length>0){
+      const chainRow=document.createElement("p");
+      chainRow.className=`hist-chain-row${isDowngraded?" is-downgraded":""}`;
+      chainRow.textContent=item.gpu_fallback_summary||`${t("gpuChainLabel")}: ${histChain.join(" → ")} · ${histAttempts.map(a=>`${a.tier}: ${formatGpuAttemptStatus(a)}`).join(" · ")}`;
+      row.append(chainRow);
+    }
     if(item.error){
       const err=document.createElement("p");
       err.className="hist-err-row";
@@ -1528,6 +1673,14 @@ function renderSettingsView(data){
   const ctxSel=$("settings-context-size");if(ctxSel)ctxSel.value=settings.context_size||$("context-size")?.value||"AUTO";
   const parSel=$("settings-parallel-requests");if(parSel)parSel.value=settings.parallel_requests||$("parallel-requests")?.value||"AUTO";
   const pcEl=$("settings-prompt-caching");if(pcEl)pcEl.checked=settings.prompt_caching!==false;
+  const pubApiOn=!!settings.use_colab_public_api;
+  const pubApiEl=$("settings-use-public-api");if(pubApiEl)pubApiEl.checked=pubApiOn;
+  const quotaEl=$("settings-gcp-quota-project");
+  if(quotaEl&&document.activeElement!==quotaEl)quotaEl.value=settings.gcp_quota_project||"";
+  const scopeWarn=$("settings-public-api-scope-warn");
+  if(scopeWarn)scopeWarn.hidden=!(pubApiOn&&auth.has_colaboratory_scope===false);
+  const pubGuide=$("settings-public-api-guide");
+  if(pubGuide)pubGuide.classList.toggle("is-active",pubApiOn);
   const cacheSizeEl=$("settings-cache-size");if(cacheSizeEl)cacheSizeEl.textContent=formatMb(cache.build_cache_bytes||0);
   syncToggleStates();
 }
@@ -1562,15 +1715,39 @@ async function deleteHistory(id){
     notify(e.message,"error");
   }
 }
+function applyMetricsEvent(e){
+  if(!lastStateData||!lastStateData.session){
+    refreshState();
+    return;
+  }
+  const s=lastStateData.session;
+  const fields=[
+    "request_count","token_count","generation_speed",
+    "total_prompt_tokens","total_completion_tokens","total_cached_tokens",
+    "last_prompt_tokens","last_cached_tokens","last_completion_tokens","last_prefill_ms",
+    "last_cache_reported","last_metrics_source",
+    "gpu_name","vram_total_gb","vram_free_gb","last_activity",
+    "context","parallel","per_slot_context","sizing_summary",
+    "native_context","native_context_capped",
+  ];
+  for(const k of fields){
+    if(e[k]!==undefined&&e[k]!==null)s[k]=e[k];
+  }
+  currentSessionState=s;
+  recordSpeedSample(s,{force:true});
+  renderDashboardState(lastStateData);
+  renderConnectionView(lastStateData);
+  renderLiveSessionTimers();
+}
 function connectEvents(){
   if(uiLocked)return;
   if(socket&&socket.readyState<=1)return;
   const protocol=location.protocol==="https:"?"wss":"ws";
   socket=new WebSocket(`${protocol}://${location.host}/api/events`);
-  socket.onopen=()=>{streamConnected=true;renderLogStreamStatus();};
+  socket.onopen=()=>{streamConnected=true;renderLogStreamStatus();if(hadSocketDisconnect){hadSocketDisconnect=false;refreshState();}};
   socket.onerror=()=>{streamConnected=false;renderLogStreamStatus();};
-  socket.onmessage=(event)=>{let e;try{e=JSON.parse(event.data);}catch{return;}if(e.type==="log")appendLog(e.message,e.level||"info",e.time);else if(e.type==="notification"){const n=e.notification;if(n&&n.id&&!seenNotifIds.has(n.id)){seenNotifIds.add(n.id);notify(n.message,n.level||"info",{persist:false});loadNotifications();}}else if(e.type==="build"){if(e.message)appendLog(e.message,e.status==="error"?"error":"info",e.time);if(e.tier){const card=document.querySelector(`[data-build-card="${e.tier}"]`);if(card){const progWrap=card.querySelector(".build-progress");const progFill=progWrap?.querySelector(".progress-fill");if(progWrap&&progFill){progWrap.hidden=e.status!=="downloading";progFill.style.width=`${Math.max(0,Math.min(100,Number(e.progress||0)))}%`;}}}refreshState();}else if(e.type==="session"||e.type==="metrics"||e.type==="auth"||e.type==="tunnel"||e.type==="idle_warning"||e.type==="idle_auto_stop"){if(e.message)appendLog(e.message,e.status==="error"||e.status==="stop_failed"?"error":e.status==="warning"||e.status==="countdown"||e.status==="stopping"?"warning":"info",e.time);if(e.type==="auth"){showAuthControls({status:e.status,auth_url:e.auth_url,error:e.error,message:e.message,awaiting_code:e.status==="awaiting_code"});if(e.auth_url)openAuthUrlOnce(e.auth_url);if(e.status==="authenticated"||e.status==="signed_out"){$("auth-code").value="";lastAutoSubmittedCode="";setAuthError("");}}refreshState();}};
-  socket.onclose=(ev)=>{streamConnected=false;renderLogStreamStatus();if(ev.code===1008)return;setTimeout(connectEvents,3000);};
+  socket.onmessage=(event)=>{let e;try{e=JSON.parse(event.data);}catch{return;}if(e.type==="log")appendLog(e.message,e.level||"info",e.time);else if(e.type==="metrics"){applyMetricsEvent(e);}else if(e.type==="notification"){const n=e.notification;if(n&&n.id&&!seenNotifIds.has(n.id)){seenNotifIds.add(n.id);notify(n.message,n.level||"info",{persist:false});loadNotifications();}}else if(e.type==="build"){if(e.message)appendLog(e.message,e.status==="error"?"error":"info",e.time);if(e.tier){const card=document.querySelector(`[data-build-card="${e.tier}"]`);if(card){const progWrap=card.querySelector(".build-progress");const progFill=progWrap?.querySelector(".progress-fill");if(progWrap&&progFill){progWrap.hidden=e.status!=="downloading";progFill.style.width=`${Math.max(0,Math.min(100,Number(e.progress||0)))}%`;}}}refreshState();}else if(e.type==="session"||e.type==="auth"||e.type==="tunnel"||e.type==="idle_warning"||e.type==="idle_auto_stop"){if(e.message)appendLog(e.message,e.status==="error"||e.status==="stop_failed"?"error":e.status==="warning"||e.status==="countdown"||e.status==="stopping"?"warning":"info",e.time);if(e.type==="auth"){showAuthControls({status:e.status,auth_url:e.auth_url,error:e.error,message:e.message,awaiting_code:e.status==="awaiting_code"});if(e.auth_url)openAuthUrlOnce(e.auth_url);if(e.status==="authenticated"||e.status==="signed_out"){$("auth-code").value="";lastAutoSubmittedCode="";setAuthError("");}}refreshState();}};
+  socket.onclose=(ev)=>{streamConnected=false;hadSocketDisconnect=true;renderLogStreamStatus();if(ev.code===1008)return;setTimeout(connectEvents,3000);};
 }
 const CONTEXT_TOKENS_MAP = {"16k":16384,"32k":32768,"64k":65536,"128k":131072,"256k":262144,"500k":500000};
 function updatePerSlotContext(){
@@ -1619,17 +1796,23 @@ function updateVramWarning(){
     textEl.textContent="";
     return;
   }
-  const fileGb=file.size_bytes/(1024**3);
+  const mmBytes=loadedRepoVision&&loadedMmproj?.size_bytes?Number(loadedMmproj.size_bytes):0;
+  const fileGb=(file.size_bytes+(Number.isFinite(mmBytes)&&mmBytes>0?mmBytes:0))/(1024**3);
   const estimated=fileGb*1.15;
   const gpu=($("gpu-selection")?.value||"AUTO").toUpperCase();
   let msg="";
-  if(gpu==="L4"){
-    if(estimated>22.0)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds L4 GPU VRAM (~24 GB total). Consider a smaller quantization.`;
+  if(gpu==="A100"){
+    if(estimated>37.5)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds A100 GPU VRAM (~40 GB total). Consider a smaller quantization.`;
+    else if(estimated>22.0)msg=`Selected file (${fileGb.toFixed(2)} GB) fits A100 (~40 GB) only; L4 and T4 fallbacks will be skipped if A100 has no capacity.`;
+  }else if(gpu==="L4"){
+    if(estimated>22.0)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds L4 GPU VRAM (~24 GB total). Consider a smaller quantization or A100.`;
+    else if(estimated>14.0)msg=`Selected file (${fileGb.toFixed(2)} GB) fits L4 (~24 GB); T4 fallback will be skipped if L4 has no capacity.`;
   }else if(gpu==="T4"){
-    if(estimated>14.0)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds T4 GPU VRAM (~15 GB total). Consider a smaller quantization or L4.`;
+    if(estimated>14.0)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds T4 GPU VRAM (~15 GB total). Consider a smaller quantization, L4, or A100.`;
   }else{
-    if(estimated>22.0)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds both T4 (~15 GB) and L4 (~24 GB) GPU VRAM. Consider a smaller quantization.`;
-    else if(estimated>14.0)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds T4 GPU VRAM (~15 GB) and will require L4 (~24 GB).`;
+    if(estimated>37.5)msg=`Selected file (${fileGb.toFixed(2)} GB) likely exceeds A100 (~40 GB), L4 (~24 GB), and T4 (~15 GB) GPU VRAM. Consider a smaller quantization.`;
+    else if(estimated>22.0)msg=`Selected file (${fileGb.toFixed(2)} GB) requires A100 (~40 GB); L4 and T4 fallbacks will be skipped.`;
+    else if(estimated>14.0)msg=`Selected file (${fileGb.toFixed(2)} GB) exceeds T4 (~15 GB); requires A100 (~40 GB) or L4 (~24 GB), and T4 fallback will be skipped.`;
   }
   const trimmed=String(msg||"").trim();
   warnEl.hidden=!trimmed;
@@ -1669,6 +1852,67 @@ function makeSvgIcon(symbolId, extraClass=""){
   svg.append(use);
   return svg;
 }
+function formatMmprojTitle(mmproj){
+  if(!mmproj||!mmproj.filename)return "";
+  const sz=formatFileSize(mmproj.size_bytes);
+  return sz?`${mmproj.filename} (${sz})`:String(mmproj.filename);
+}
+function makeVisionBadge(mmproj=null){
+  const badge=document.createElement("span");
+  badge.className="vision-badge";
+  badge.dataset.visionMarker="true";
+  const title=formatMmprojTitle(mmproj);
+  if(title)badge.title=title;
+  badge.append(makeSvgIcon("#i-image"));
+  const lbl=document.createElement("span");
+  lbl.textContent=t("visionBadge");
+  badge.append(lbl);
+  return badge;
+}
+function setVisionBadgeState(el, isVision, mmproj=null){
+  if(!el)return;
+  const active=isVision===true;
+  el.hidden=!active;
+  const title=active?formatMmprojTitle(mmproj):"";
+  if(title)el.title=title;
+  else el.removeAttribute("title");
+  const lbl=el.querySelector("span");
+  if(lbl)lbl.textContent=t("visionBadge");
+}
+function extractQuantAndFamily(filename){
+  const base=String(filename||"").split("/").pop().replace(/\.gguf$/i,"");
+  const m=base.match(/(?<![A-Za-z0-9])(I?Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32|FP16|FP32)(?![A-Za-z0-9])/i);
+  if(!m)return {exact:null,family:null};
+  let exact=m[1].toUpperCase();
+  if(exact==="FP16")exact="F16";
+  else if(exact==="FP32")exact="F32";
+  const fm=exact.match(/^I?(Q\d+)/i);
+  return {exact,family:fm?fm[1].toUpperCase():exact};
+}
+function mmprojSortCmp(a,b){
+  const aSz=Number(a?.size_bytes||0);
+  const bSz=Number(b?.size_bytes||0);
+  const aHas=Number.isFinite(aSz)&&aSz>0;
+  const bHas=Number.isFinite(bSz)&&bSz>0;
+  if(aHas!==bHas)return aHas?-1:1;
+  if(aHas&&aSz!==bSz)return aSz-bSz;
+  return String(a?.filename||"").toLowerCase().localeCompare(String(b?.filename||"").toLowerCase());
+}
+function pickClientMmproj(mmprojFiles, selectedFilename){
+  if(!Array.isArray(mmprojFiles)||!mmprojFiles.length)return null;
+  if(mmprojFiles.length===1)return mmprojFiles[0];
+  const ref=(selectedFilename&&selectedFilename!=="__auto__")?selectedFilename:lastLoadedRecommendedFilename;
+  const {exact,family}=extractQuantAndFamily(ref);
+  if(exact){
+    const exactMatches=mmprojFiles.filter(m=>extractQuantAndFamily(m.filename).exact===exact).sort(mmprojSortCmp);
+    if(exactMatches.length)return exactMatches[0];
+  }
+  if(family){
+    const famMatches=mmprojFiles.filter(m=>extractQuantAndFamily(m.filename).family===family).sort(mmprojSortCmp);
+    if(famMatches.length)return famMatches[0];
+  }
+  return [...mmprojFiles].sort(mmprojSortCmp)[0];
+}
 async function selectModelAndLoad(item, switchToModel=false){
   if(!item||!item.repo_id)return;
   if(switchToModel)showTab("model");
@@ -1678,6 +1922,7 @@ async function selectModelAndLoad(item, switchToModel=false){
   if(sr){sr.replaceChildren();sr.hidden=true;}
   const selName=$("selected-model-name");
   if(selName)selName.textContent=item.repo_id;
+  setVisionBadgeState($("selected-model-vision"),item.vision===true,item.mmproj||null);
   const selBanner=$("selected-model-banner");
   if(selBanner)selBanner.hidden=false;
   syncSelectedRecCard(item.repo_id);
@@ -1837,6 +2082,7 @@ function renderRecommendations(payload){
     const name=document.createElement("b");
     name.textContent=item.name;
     titleRow.append(name);
+    if(item.vision===true)titleRow.append(makeVisionBadge(item.mmproj||null));
     const metaRow=document.createElement("span");
     metaRow.className="rec-card-meta-row";
     const quant=document.createElement("code");
@@ -1914,7 +2160,8 @@ function renderCatalog(payload){
     const cats=Array.isArray(item.categories)?item.categories.map(c=>String(c).toLowerCase()):[];
     const fits=item.fits_gpu!==false;
     if(catalogFilter==="fits"&&!fits)return false;
-    if(["coding","chat","vision","small"].includes(catalogFilter)&&!cats.includes(catalogFilter))return false;
+    if(catalogFilter==="vision"&&item.vision!==true)return false;
+    if(["coding","chat","small"].includes(catalogFilter)&&!cats.includes(catalogFilter))return false;
     if(q){
       const hay=[item.name,item.repo_id,item.family,item.quant,item.traits,item.description,...cats].join(" ").toLowerCase();
       if(!hay.includes(q))return false;
@@ -1980,7 +2227,9 @@ function renderCatalog(payload){
     const quant=document.createElement("code");
     quant.className="rec-quant-badge";
     quant.textContent=item.quant;
-    title.append(b,quant);
+    title.append(b);
+    if(item.vision===true)title.append(makeVisionBadge(item.mmproj||null));
+    title.append(quant);
     if(item.family){
       const fam=document.createElement("span");
       fam.className="catalog-family";
@@ -2082,6 +2331,9 @@ async function loadFiles(force=false, preferredFilename=""){
     const data=await api(`/api/hf/models/${encodeURIComponent(repo)}/files`);
     loadedRepoId=repo;
     loadedFiles=data.files||[];
+    loadedRepoVision=data.vision===true;
+    loadedMmprojFiles=Array.isArray(data.mmproj_files)?data.mmproj_files:(data.mmproj?[data.mmproj]:[]);
+    loadedMmproj=data.mmproj||(data.mmproj_filename?{filename:data.mmproj_filename,size_bytes:data.mmproj_size_bytes}:null);
     const select=$("model-file");
     select.replaceChildren();
     const auto=document.createElement("option");
@@ -2114,13 +2366,25 @@ async function loadFiles(force=false, preferredFilename=""){
         $("quant-fallback-notice").hidden=true;
       }
     }
+    if(loadedRepoVision&&loadedMmprojFiles.length){
+      loadedMmproj=pickClientMmproj(loadedMmprojFiles,select.value)||loadedMmproj;
+    }
+    const selName=$("selected-model-name");
+    if(selName)selName.textContent=repo;
+    const selBanner=$("selected-model-banner");
+    if(selBanner)selBanner.hidden=false;
+    setVisionBadgeState($("selected-model-vision"),loadedRepoVision,loadedMmproj);
     updateVramWarning();
     updateGgufHint();
     notify(t("filesLoaded"),"success");
   }catch(e){
     loadedRepoId="";
     loadedFiles=[];
+    loadedRepoVision=false;
+    loadedMmproj=null;
+    loadedMmprojFiles=[];
     lastLoadedRecommendedFilename="";
+    setVisionBadgeState($("selected-model-vision"),false,null);
     $("files-error-text").textContent=e.message;
     $("files-error").hidden=false;
     updateGgufHint();
@@ -2239,7 +2503,27 @@ async function signOutAuth(){
     notify(e.message,"error");
   }
 }
-async function updateSettings(patch){try{await api("/api/settings",{method:"PATCH",body:JSON.stringify(patch)});notify(t("saved"),"success");}catch(e){notify(e.message,"error");}}
+async function confirmCliV1Migration(){
+  try{
+    await api("/api/auth/cli-v1-migration",{method:"POST",body:JSON.stringify({enabled:true,confirm_authenticated:true})});
+    notify(t("cliV1EnabledToast"),"success");
+    await refreshState();
+  }catch(e){
+    setAuthError(e.message);
+    notify(e.message,"error");
+  }
+}
+async function disableCliV1Migration(){
+  try{
+    await api("/api/auth/cli-v1-migration",{method:"POST",body:JSON.stringify({enabled:false,confirm_authenticated:false})});
+    notify(t("cliV1DisabledToast"),"info");
+    await refreshState();
+  }catch(e){
+    setAuthError(e.message);
+    notify(e.message,"error");
+  }
+}
+async function updateSettings(patch){try{const res=await api("/api/settings",{method:"PATCH",body:JSON.stringify(patch)});if(lastStateData){lastStateData.settings={...(lastStateData.settings||{}),...(res?.settings||patch)};}notify(t("saved"),"success");}catch(e){notify(e.message,"error");}}
 async function copyText(text, btn=null){
   try{
     await navigator.clipboard.writeText(text);
@@ -2261,12 +2545,7 @@ document.querySelectorAll("[data-tab]").forEach(el=>el.addEventListener("click",
   showTab(el.dataset.tab);
 }));
 window.addEventListener("hashchange",()=>showTab(tabFromHash(),false));
-document.querySelectorAll("[data-metrics-window]").forEach(btn=>btn.addEventListener("click",()=>{
-  metricsWindowSec=Number(btn.dataset.metricsWindow||300);
-  document.querySelectorAll("[data-metrics-window]").forEach(b=>b.classList.toggle("active",b===btn));
-  renderMetricsChart();
-}));
-$("go-model").onclick=()=>showTab("model");$("search-models").onclick=searchModels;$("retry-load-files").onclick=()=>loadFiles(true);$("change-model").onclick=()=>{$("selected-model-banner").hidden=true;$("search-results").hidden=false;($("repo-id")||$("model-search"))?.focus();};$("model-file").addEventListener("change",()=>{updateVramWarning();updateGgufHint();});
+$("go-model").onclick=()=>showTab("model");$("search-models").onclick=searchModels;$("retry-load-files").onclick=()=>loadFiles(true);$("change-model").onclick=()=>{$("selected-model-banner").hidden=true;loadedRepoVision=false;loadedMmproj=null;loadedMmprojFiles=[];setVisionBadgeState($("selected-model-vision"),false,null);$("search-results").hidden=false;($("repo-id")||$("model-search"))?.focus();};$("model-file").addEventListener("change",()=>{if(loadedRepoVision&&loadedMmprojFiles.length){loadedMmproj=pickClientMmproj(loadedMmprojFiles,$("model-file").value)||loadedMmproj;setVisionBadgeState($("selected-model-vision"),loadedRepoVision,loadedMmproj);}updateVramWarning();updateGgufHint();});
 if($("catalog-search"))$("catalog-search").addEventListener("input",(e)=>{catalogSearch=e.target.value||"";renderCatalog(lastRecPayload);});
 if($("catalog-sort"))$("catalog-sort").addEventListener("change",(e)=>{catalogSort=e.target.value||"recommended";renderCatalog(lastRecPayload);});
 document.querySelectorAll("[data-catalog-filter]").forEach(btn=>btn.addEventListener("click",()=>{
@@ -2278,7 +2557,7 @@ document.querySelectorAll("[data-catalog-filter]").forEach(btn=>btn.addEventList
   });
   renderCatalog(lastRecPayload);
 }));
-$("repo-id").addEventListener("input",()=>{clearTimeout(repoLoadTimer);const val=$("repo-id").value.trim();syncSelectedRecCard(val);if(isValidRepoId(val)){repoLoadTimer=setTimeout(()=>loadFiles(),500);}});
+$("repo-id").addEventListener("input",()=>{clearTimeout(repoLoadTimer);const val=$("repo-id").value.trim();if(val!==loadedRepoId){loadedRepoVision=false;loadedMmproj=null;loadedMmprojFiles=[];setVisionBadgeState($("selected-model-vision"),false,null);}syncSelectedRecCard(val);if(isValidRepoId(val)){repoLoadTimer=setTimeout(()=>loadFiles(),500);}});
 $("repo-id").addEventListener("blur",()=>{clearTimeout(repoLoadTimer);const val=$("repo-id").value.trim();if(isValidRepoId(val)&&val!==loadedRepoId)loadFiles();});
 $("repo-id").addEventListener("keydown",(ev)=>{if(ev.key==="Enter"){ev.preventDefault();clearTimeout(repoLoadTimer);if(isValidRepoId($("repo-id").value))loadFiles(true);}});
 $("start-session").onclick=startSession;$("stop-session").onclick=stopSession;$("quick-restart").onclick=quickRestart;$("auth-start").onclick=startAuth;$("auth-signout").onclick=signOutAuth;$("auth-submit").onclick=()=>submitAuthCode(false);
@@ -2713,6 +2992,170 @@ function updateAssistantFooterDom(footEl, msg){
     footEl.append(makePlaygroundCopyBtn(()=>msg.content));
   }
 }
+function setPlaygroundAttachError(message=""){
+  const el=$("playground-attach-error");
+  if(!el)return;
+  const txt=String(message||"").trim();
+  el.textContent=txt;
+  el.hidden=!txt;
+}
+function estimateDataUrlBytes(dataUrl){
+  const idx=String(dataUrl||"").indexOf(",");
+  if(idx===-1)return 0;
+  const b64=dataUrl.slice(idx+1).replace(/\s+/g,"");
+  const pad=b64.endsWith("==")?2:(b64.endsWith("=")?1:0);
+  return Math.max(0,Math.floor((b64.length*3)/4)-pad);
+}
+function readFileAsDataUrl(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result||""));
+    reader.onerror=()=>reject(new Error(t("pgAttachReadError")));
+    reader.readAsDataURL(file);
+  });
+}
+function loadImageElement(dataUrl){
+  return new Promise((resolve,reject)=>{
+    const img=new Image();
+    img.onload=()=>resolve(img);
+    img.onerror=()=>reject(new Error(t("pgAttachReadError")));
+    img.src=dataUrl;
+  });
+}
+async function processPlaygroundImageFile(file){
+  const mime=String(file?.type||"").toLowerCase();
+  if(!PG_ALLOWED_IMAGE_TYPES.has(mime)){
+    throw new Error(t("pgAttachBadType"));
+  }
+  const origUrl=await readFileAsDataUrl(file);
+  const img=await loadImageElement(origUrl);
+  const natW=img.naturalWidth||img.width||0;
+  const natH=img.naturalHeight||img.height||0;
+  const origBytes=estimateDataUrlBytes(origUrl)||Number(file?.size||0);
+  let finalUrl=origUrl;
+  let finalMime=mime;
+  let finalW=natW;
+  let finalH=natH;
+  let finalBytes=origBytes;
+  let downscaled=false;
+  const needsResize=(natW>PG_MAX_IMAGE_DIM||natH>PG_MAX_IMAGE_DIM||origBytes>PG_DOWNSCALE_FILE_BYTES)&&natW>0&&natH>0;
+  if(needsResize){
+    const scale=Math.min(1,PG_MAX_IMAGE_DIM/Math.max(natW,natH));
+    finalW=Math.max(1,Math.round(natW*scale));
+    finalH=Math.max(1,Math.round(natH*scale));
+    const canvas=document.createElement("canvas");
+    canvas.width=finalW;
+    canvas.height=finalH;
+    const ctx=canvas.getContext("2d");
+    if(ctx){
+      ctx.fillStyle="#ffffff";
+      ctx.fillRect(0,0,finalW,finalH);
+      ctx.drawImage(img,0,0,finalW,finalH);
+      const outMime="image/jpeg";
+      let candidate=canvas.toDataURL(outMime,0.85);
+      let candBytes=estimateDataUrlBytes(candidate);
+      if(candBytes>PG_MAX_IMAGE_BYTES){
+        candidate=canvas.toDataURL(outMime,0.65);
+        candBytes=estimateDataUrlBytes(candidate);
+      }
+      if(candBytes>0&&(candBytes<origBytes||natW>PG_MAX_IMAGE_DIM||natH>PG_MAX_IMAGE_DIM)){
+        finalUrl=candidate;
+        finalMime=outMime;
+        finalBytes=candBytes;
+        downscaled=true;
+      }
+    }
+  }
+  if(finalBytes>PG_MAX_IMAGE_BYTES){
+    throw new Error(t("pgAttachTooLarge"));
+  }
+  return {
+    id:++playgroundAttachSeq,
+    name:String(file?.name||"image").slice(0,120),
+    dataUrl:finalUrl,
+    mimeType:finalMime,
+    sizeBytes:finalBytes,
+    width:finalW,
+    height:finalH,
+    origWidth:natW,
+    origHeight:natH,
+    downscaled,
+  };
+}
+function renderPlaygroundPendingImages(){
+  const strip=$("playground-attachments-preview");
+  if(!strip)return;
+  strip.replaceChildren();
+  const has=playgroundPendingImages.length>0;
+  strip.hidden=!has;
+  for(const item of playgroundPendingImages){
+    const card=document.createElement("div");
+    card.className="pg-attach-card";
+    card.dataset.attachId=String(item.id);
+    const thumb=document.createElement("img");
+    thumb.className="pg-attach-thumb";
+    thumb.src=item.dataUrl;
+    thumb.alt=item.name||t("pgAttachedImagesLabel");
+    const info=document.createElement("div");
+    info.className="pg-attach-meta";
+    const nameEl=document.createElement("b");
+    nameEl.className="ltr-val ellipsis";
+    nameEl.textContent=item.name;
+    const subRow=document.createElement("div");
+    subRow.className="pg-attach-sub";
+    const dims=item.width&&item.height?`${item.width}×${item.height}`:"";
+    const sz=formatFileSize(item.sizeBytes);
+    const spec=document.createElement("small");
+    spec.className="ltr-val";
+    spec.textContent=[dims,sz].filter(Boolean).join(" · ");
+    subRow.append(spec);
+    if(item.downscaled){
+      const tag=document.createElement("span");
+      tag.className="pg-attach-resized-tag";
+      tag.textContent=t("pgAttachDownscaled");
+      subRow.append(tag);
+    }
+    info.append(nameEl,subRow);
+    const removeBtn=document.createElement("button");
+    removeBtn.type="button";
+    removeBtn.className="pg-attach-remove";
+    removeBtn.dataset.removeAttachId=String(item.id);
+    removeBtn.append(makeSvgIcon("#i-x"),document.createTextNode(t("pgRemoveImage")));
+    removeBtn.addEventListener("click",()=>{
+      playgroundPendingImages=playgroundPendingImages.filter(p=>p.id!==item.id);
+      setPlaygroundAttachError("");
+      renderPlaygroundPendingImages();
+      syncPlaygroundSendButton();
+    });
+    card.append(thumb,info,removeBtn);
+    strip.append(card);
+  }
+}
+async function handlePlaygroundImageFiles(fileList){
+  const files=Array.from(fileList||[]);
+  if(!files.length)return;
+  const s=currentSessionState||{};
+  const mode=derivePlaygroundMode(s);
+  if(mode!=="ready"||s.vision!==true){
+    setPlaygroundAttachError(mode==="ready"?t("pgAttachDisabledTextOnly"):t("pgAttachDisabledNoSession"));
+    return;
+  }
+  setPlaygroundAttachError("");
+  for(const file of files){
+    if(playgroundPendingImages.length>=PG_MAX_ATTACH_IMAGES){
+      setPlaygroundAttachError(t("pgAttachTooMany"));
+      break;
+    }
+    try{
+      const processed=await processPlaygroundImageFile(file);
+      playgroundPendingImages.push(processed);
+    }catch(err){
+      setPlaygroundAttachError(err?.message||t("pgAttachReadError"));
+    }
+  }
+  renderPlaygroundPendingImages();
+  syncPlaygroundSendButton();
+}
 function renderPlaygroundMessages(){
   const list=$("playground-messages");
   const wrap=$("playground-messages-wrap");
@@ -2727,7 +3170,24 @@ function renderPlaygroundMessages(){
       row.dataset.msgId=String(msg.id);
       const bubble=document.createElement("div");
       bubble.className="pg-user-bubble";
-      bubble.textContent=msg.content;
+      if(Array.isArray(msg.images)&&msg.images.length){
+        const imgGrid=document.createElement("div");
+        imgGrid.className="pg-user-images";
+        for(const img of msg.images){
+          const el=document.createElement("img");
+          el.className="pg-user-image";
+          el.src=img.dataUrl;
+          el.alt=img.name||t("pgAttachedImagesLabel");
+          imgGrid.append(el);
+        }
+        bubble.append(imgGrid);
+      }
+      if(msg.content){
+        const textSpan=document.createElement("div");
+        textSpan.className="pg-user-text";
+        textSpan.textContent=msg.content;
+        bubble.append(textSpan);
+      }
       const meta=document.createElement("div");
       meta.className="pg-user-meta";
       const tm=document.createElement("span");
@@ -2807,11 +3267,13 @@ function syncPlaygroundSendButton(){
   const s=currentSessionState||{};
   const mode=derivePlaygroundMode(s);
   const ready=mode==="ready";
+  const isVision=ready&&s.vision===true;
   if(stopBtn)stopBtn.hidden=!playgroundStreaming;
   if(sendBtn){
     sendBtn.hidden=playgroundStreaming;
     const hasText=!!(input?.value||"").trim();
-    sendBtn.disabled=!ready||playgroundStreaming||!hasText;
+    const hasImages=playgroundPendingImages.length>0&&isVision;
+    sendBtn.disabled=!ready||playgroundStreaming||!(hasText||hasImages);
   }
 }
 function renderPlaygroundState(data){
@@ -2854,6 +3316,25 @@ function renderPlaygroundState(data){
   }
   const chipText=$("playground-model-chip-text");
   if(chipText)chipText.textContent=modelShort||t("noModelShort");
+  const isVisionReady=ready&&s.vision===true;
+  setVisionBadgeState($("playground-model-vision"),isVisionReady,s.mmproj_filename?{filename:s.mmproj_filename,size_bytes:s.mmproj_size_bytes}:null);
+  const attachBtn=$("playground-attach-btn");
+  const attachReason=$("playground-attach-reason");
+  if(attachBtn)attachBtn.disabled=!isVisionReady||playgroundStreaming;
+  if(attachReason){
+    if(isVisionReady){
+      attachReason.textContent="";
+      attachReason.hidden=true;
+    }else{
+      attachReason.hidden=false;
+      if(ready)attachReason.textContent=t("pgAttachDisabledTextOnly");
+      else if(mode==="starting")attachReason.textContent=t("pgAttachDisabledStarting");
+      else if(mode==="reconnecting")attachReason.textContent=t("pgAttachDisabledReconnecting");
+      else if(mode==="stopped")attachReason.textContent=t("pgAttachDisabledStopped");
+      else attachReason.textContent=t("pgAttachDisabledNoSession");
+    }
+  }
+  renderPlaygroundPendingImages();
   const composer=$("playground-composer");
   const input=$("playground-input");
   const hint=$("playground-composer-hint");
@@ -2980,6 +3461,11 @@ function resetPlaygroundChat(){
   }
   playgroundStreaming=false;
   playgroundMessages=[];
+  playgroundPendingImages=[];
+  setPlaygroundAttachError("");
+  const imgInput=$("playground-image-input");
+  if(imgInput)imgInput.value="";
+  renderPlaygroundPendingImages();
   const list=$("playground-messages");
   if(list)list.replaceChildren();
   const input=$("playground-input");
@@ -2988,14 +3474,43 @@ function resetPlaygroundChat(){
 }
 async function sendPlaygroundMessage(textOverride=null){
   const input=$("playground-input");
-  const mode=derivePlaygroundMode(currentSessionState||{});
+  const s=currentSessionState||{};
+  const mode=derivePlaygroundMode(s);
   if(mode!=="ready"||playgroundStreaming)return;
+  const isVision=s.vision===true;
   const content=String(textOverride!==null?textOverride:(input?.value||"")).trim();
-  if(!content)return;
+  const pendingImgs=(textOverride===null&&isVision)?[...playgroundPendingImages]:[];
+  if(!content&&!pendingImgs.length)return;
   if(input){input.value="";autoResizePlaygroundInput();}
-  const modelShort=playgroundShortModelName(currentSessionState||{})||"local-model";
-  playgroundMessages.push({id:++playgroundMsgSeq,role:"user",content,ts:new Date().toISOString()});
-  const payloadMessages=playgroundMessages.filter(m=>(m.role==="user"||m.role==="assistant")&&typeof m.content==="string"&&m.content.length>0).map(m=>({role:m.role,content:m.content}));
+  if(pendingImgs.length){
+    playgroundPendingImages=[];
+    setPlaygroundAttachError("");
+    const imgInput=$("playground-image-input");
+    if(imgInput)imgInput.value="";
+    renderPlaygroundPendingImages();
+  }
+  const modelShort=playgroundShortModelName(s)||"local-model";
+  const userEntry={id:++playgroundMsgSeq,role:"user",content,ts:new Date().toISOString()};
+  if(pendingImgs.length)userEntry.images=pendingImgs;
+  playgroundMessages.push(userEntry);
+  const payloadMessages=playgroundMessages
+    .filter(m=>{
+      if(m.role!=="user"&&m.role!=="assistant")return false;
+      const hasTxt=typeof m.content==="string"&&m.content.length>0;
+      const hasImg=Array.isArray(m.images)&&m.images.length>0;
+      return hasTxt||hasImg;
+    })
+    .map(m=>{
+      if(m.role==="user"&&Array.isArray(m.images)&&m.images.length>0){
+        const parts=[];
+        if(m.content)parts.push({type:"text",text:m.content});
+        for(const img of m.images){
+          parts.push({type:"image_url",image_url:{url:img.dataUrl}});
+        }
+        return {role:"user",content:parts};
+      }
+      return {role:m.role,content:m.content};
+    });
   const assistantMsg={id:++playgroundMsgSeq,role:"assistant",model:modelShort,content:"",ts:new Date().toISOString(),streaming:true,stopped:false,error:"",tokens:0,speed:0,elapsedSec:0};
   playgroundMessages.push(assistantMsg);
   playgroundStreaming=true;
@@ -3116,6 +3631,10 @@ document.querySelectorAll("[data-settings-lang]").forEach(btn=>btn.addEventListe
 }));
 if($("settings-auth-start"))$("settings-auth-start").onclick=startAuth;
 if($("settings-auth-signout"))$("settings-auth-signout").onclick=signOutAuth;
+if($("auth-v1-confirm"))$("auth-v1-confirm").onclick=confirmCliV1Migration;
+if($("auth-v1-disable"))$("auth-v1-disable").onclick=disableCliV1Migration;
+if($("settings-v1-confirm"))$("settings-v1-confirm").onclick=confirmCliV1Migration;
+if($("settings-v1-disable"))$("settings-v1-disable").onclick=disableCliV1Migration;
 if($("settings-auth-submit"))$("settings-auth-submit").onclick=()=>{
   const v=($("settings-auth-code")?.value||"").trim();
   if(v&&$("auth-code"))$("auth-code").value=v;
@@ -3128,6 +3647,7 @@ if($("settings-auth-code")){
 if($("settings-gpu-selection"))$("settings-gpu-selection").onchange=e=>{
   const v=e.target.value;
   if($("gpu-selection"))$("gpu-selection").value=v;
+  updateGpuFallbackHints(v);
   updateSettings({gpu_selection:v});
   updateVramWarning();
   loadRecommendations(v);
@@ -3149,6 +3669,38 @@ if($("settings-prompt-caching"))$("settings-prompt-caching").onchange=e=>{
   syncToggleStates();
   markPresetCustom({prompt_caching:on});
 };
+function setQuotaProjectError(msg=""){
+  const el=$("settings-gcp-quota-project-error");
+  if(!el)return;
+  el.hidden=!msg;
+  el.textContent=msg;
+}
+async function saveGcpQuotaProject(){
+  const inp=$("settings-gcp-quota-project");
+  if(!inp)return;
+  const val=String(inp.value||"").trim();
+  setQuotaProjectError("");
+  try{
+    const res=await api("/api/settings",{method:"PATCH",body:JSON.stringify({gcp_quota_project:val})});
+    if(lastStateData){lastStateData.settings={...(lastStateData.settings||{}),...(res?.settings||{gcp_quota_project:val})};}
+    if(res?.settings?.gcp_quota_project!==undefined)inp.value=res.settings.gcp_quota_project;
+    notify(t("saved"),"success");
+  }catch(e){
+    setQuotaProjectError(e.message||"Invalid GCP quota project ID.");
+    notify(e.message||"Invalid GCP quota project ID.","error");
+  }
+}
+if($("settings-use-public-api"))$("settings-use-public-api").onchange=async e=>{
+  const enabled=!!e.target.checked;
+  syncToggleStates();
+  const pubGuide=$("settings-public-api-guide");
+  if(pubGuide)pubGuide.classList.toggle("is-active",enabled);
+  const scopeWarn=$("settings-public-api-scope-warn");
+  if(scopeWarn)scopeWarn.hidden=!(enabled&&lastStateData?.auth?.has_colaboratory_scope===false);
+  await updateSettings({use_colab_public_api:enabled});
+};
+if($("settings-gcp-quota-project-save"))$("settings-gcp-quota-project-save").onclick=saveGcpQuotaProject;
+if($("settings-gcp-quota-project"))$("settings-gcp-quota-project").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();saveGcpQuotaProject();}});
 if($("history-search"))$("history-search").addEventListener("input",e=>{historySearch=e.target.value||"";historyPage=1;renderHistory(historyEntries);});
 if($("history-status-filter"))$("history-status-filter").addEventListener("change",e=>{historyStatusFilter=e.target.value||"all";historyPage=1;renderHistory(historyEntries);});
 if($("history-sort-date"))$("history-sort-date").onclick=()=>{historySortDesc=!historySortDesc;renderHistory(historyEntries);};
@@ -3157,7 +3709,7 @@ if($("history-next-page"))$("history-next-page").onclick=()=>{historyPage+=1;ren
 $("drive-upload").onchange=e=>{syncToggleStates();updateSettings({upload_build_to_drive:e.target.checked});};
 if($("idle-auto-stop-enabled"))$("idle-auto-stop-enabled").onchange=e=>{const enabled=e.target.checked;const minEl=$("idle-auto-stop-minutes");if(minEl)minEl.disabled=!enabled;syncToggleStates();updateSettings({idle_auto_stop_enabled:enabled,idle_auto_stop_minutes:Number(minEl?.value||30)});};
 if($("idle-auto-stop-minutes"))$("idle-auto-stop-minutes").onchange=e=>{updateSettings({idle_auto_stop_minutes:Number(e.target.value)});};
-$("gpu-selection").onchange=e=>{updateSettings({gpu_selection:e.target.value});updateVramWarning();loadRecommendations(e.target.value);};
+$("gpu-selection").onchange=e=>{const v=e.target.value;if($("settings-gpu-selection"))$("settings-gpu-selection").value=v;updateGpuFallbackHints(v);updateSettings({gpu_selection:v});updateVramWarning();loadRecommendations(v);};
 $("context-size").onchange=e=>{markPresetCustom({context_size:e.target.value});};
 $("parallel-requests").onchange=e=>{markPresetCustom({parallel_requests:e.target.value});};
 if($("prompt-caching"))$("prompt-caching").onchange=e=>{syncToggleStates();markPresetCustom({prompt_caching:e.target.checked});};
@@ -3168,6 +3720,16 @@ $("notif-mark-read").onclick=markAllNotificationsRead;
 $("notif-clear").onclick=clearAllNotifications;
 $("refresh-history").onclick=loadHistory;
 if($("playground-new-chat"))$("playground-new-chat").onclick=resetPlaygroundChat;
+if($("playground-attach-btn"))$("playground-attach-btn").onclick=()=>{
+  const btn=$("playground-attach-btn");
+  if(btn?.disabled)return;
+  const inp=$("playground-image-input");
+  if(inp){inp.value="";inp.click();}
+};
+if($("playground-image-input"))$("playground-image-input").addEventListener("change",async(ev)=>{
+  await handlePlaygroundImageFiles(ev.target.files);
+  ev.target.value="";
+});
 if($("playground-send"))$("playground-send").onclick=()=>sendPlaygroundMessage();
 if($("playground-stop"))$("playground-stop").onclick=stopPlaygroundGeneration;
 if($("playground-input")){

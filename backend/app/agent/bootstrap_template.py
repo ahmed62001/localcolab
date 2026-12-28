@@ -18,24 +18,31 @@ _FILE_PART_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+@() -]{0,180}$")
 _REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
 _SHARDED_RE = re.compile(r"-\d{5}-of-\d{5}\.gguf$", re.IGNORECASE)
 
-# Pinned llama.cpp v1.1.1 builds (commit 1579b02545274244eb159d204218d8dfab37baf0,
-# CUDA 13.0). Values verified against the GitHub release assets; the archive is
-# downloaded inside Colab and its exact size + SHA-256 are checked before use.
-# A mismatch is a clear error, never a silent fallback to another build path.
+# Pinned llama.cpp b13514 builds (commit d01252fb5e5a67f1536cf58ee79f45c1c01a7a66,
+# CUDA 13.0) published on ahmed62001/localcolab-builds with exact size + SHA-256
+# verification. All three archs are updated together. A mismatch is a clear error,
+# never a silent fallback to another build path.
 PINNED_RELEASES = {
     "T4": {
         "arch": "sm75",
         "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
-               "llama-v1.1.1-sm75-cuda13.0-1579b025/llama-v1.1.1-sm75-cuda13.0-1579b025.tar.gz",
-        "size": 188585240,
-        "sha256": "c93c58b8a8f2c0efd3b2f06e331c57546daaf303860741a6ebf483775b6a35d5",
+               "llama-b13514-sm75-cuda13.0-d01252fb/llama-b13514-sm75-cuda13.0-d01252fb.tar.gz",
+        "size": 106762412,
+        "sha256": "3bd49493877121006011199deb0d2c6c2d42b340cd2651d5b19c1d96efd34180",
     },
     "L4": {
         "arch": "sm89",
         "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
-               "llama-v1.1.1-sm89-cuda13.0-1579b025/llama-v1.1.1-sm89-cuda13.0-1579b025.tar.gz",
-        "size": 179289957,
-        "sha256": "d04e28a9d6d08e5fa3b1ed1e727273c91d18d5608621b1cbb339009f90f61bef",
+               "llama-b13514-sm89-cuda13.0-d01252fb/llama-b13514-sm89-cuda13.0-d01252fb.tar.gz",
+        "size": 103047613,
+        "sha256": "cccd216fd5cf5c68162d5acdcd8e799e1c4efff5f3f0b61d710dd7e40f9ae181",
+    },
+    "A100": {
+        "arch": "sm80",
+        "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
+               "llama-b13514-sm80-cuda13.0-d01252fb/llama-b13514-sm80-cuda13.0-d01252fb.tar.gz",
+        "size": 106287749,
+        "sha256": "a5b53b995406a9103208833061fe72aa53e0da5907c727e50bd19e4983c05634",
     },
 }
 
@@ -123,6 +130,8 @@ def _gpu_tier(gpu_name):
         return "T4"
     if "L4" in upper:
         return "L4"
+    if "A100" in upper:
+        return "A100"
     return None
 
 
@@ -371,12 +380,12 @@ def _try_restore_local_cache(detected_arch, reason=""):
 def build_server(gpu_name):
     """Return (llama-server path, build info) for the allocated GPU.
 
-    Order for pinned GPUs (T4/L4): pinned GitHub release downloaded and
+    Order for pinned GPUs (T4/L4/A100): pinned GitHub release downloaded and
     verified inside Colab -> fallback to verified local cache (same arch +
     SHA-256) ONLY when the in-Colab download fails (never on a verification
     mismatch, and never silently falling back to a source build).
 
-    Order for non-pinned GPUs (A100, G4, H100): verified local cache (if
+    Order for non-pinned GPUs (G4, H100): verified local cache (if
     uploaded) -> Google Drive copy (when enabled) -> pinned-commit CUDA
     source build inside Colab.
     """
@@ -432,6 +441,95 @@ AUTO_QUANT_PREFERENCE = (
 )
 _BALANCED_QUANTS = frozenset({"Q4_K_M", "Q5_K_M", "Q4_K_S", "Q5_K_S", "IQ4_NL", "IQ4_XS", "Q4_0", "Q5_0"})
 _LARGE_QUANTS = frozenset({"Q6_K", "Q6_0", "Q8_0", "Q8_K"})
+_QUANT_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9])(I?Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32|FP16|FP32)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_QUANT_FAMILY_RE = re.compile(r"^I?(Q\d+)", re.IGNORECASE)
+_MMPROJ_INFIX_RE = re.compile(r"[-_.]mmproj(?:[-_.]|\.gguf$)", re.IGNORECASE)
+_AUTO_SELECTED_MMPROJ = {}
+
+
+def _is_mmproj_filename(filename):
+    if not isinstance(filename, str) or not filename.lower().endswith(".gguf"):
+        return False
+    basename = filename.rsplit("/", 1)[-1]
+    return basename.lower().startswith("mmproj") or bool(_MMPROJ_INFIX_RE.search(basename))
+
+
+def _extract_quant_and_family(filename):
+    if not filename:
+        return None, None
+    basename = str(filename).rsplit("/", 1)[-1]
+    if basename.lower().endswith(".gguf"):
+        basename = basename[:-5]
+    match = _QUANT_TOKEN_RE.search(basename)
+    if not match:
+        return None, None
+    exact = match.group(1).upper()
+    if exact == "FP16":
+        exact = "F16"
+    elif exact == "FP32":
+        exact = "F32"
+    fam_match = _QUANT_FAMILY_RE.match(exact)
+    return exact, (fam_match.group(1).upper() if fam_match else exact)
+
+
+def _mmproj_size_sort_key(item):
+    raw_size = item.get("size_bytes")
+    has_size = (
+        isinstance(raw_size, (int, float))
+        and not isinstance(raw_size, bool)
+        and raw_size > 0
+    )
+    return (
+        not has_size,
+        int(raw_size) if has_size else 0,
+        str(item.get("filename") or "").lower(),
+    )
+
+
+def select_mmproj(mmproj_files, selected_filename=None):
+    if not mmproj_files:
+        return None
+    if len(mmproj_files) == 1:
+        return dict(mmproj_files[0])
+    target_exact, target_family = _extract_quant_and_family(selected_filename)
+    if target_exact:
+        exact_matches = [
+            item for item in mmproj_files
+            if _extract_quant_and_family(item.get("filename"))[0] == target_exact
+        ]
+        if exact_matches:
+            exact_matches.sort(key=_mmproj_size_sort_key)
+            return dict(exact_matches[0])
+    if target_family:
+        family_matches = [
+            item for item in mmproj_files
+            if _extract_quant_and_family(item.get("filename"))[1] == target_family
+        ]
+        if family_matches:
+            family_matches.sort(key=_mmproj_size_sort_key)
+            return dict(family_matches[0])
+    return dict(sorted(mmproj_files, key=_mmproj_size_sort_key)[0])
+
+
+def _emit_mmproj_error(message, mmproj_filename):
+    payload = {
+        "phase": "error",
+        "message": str(message),
+        "error_detail": str(message),
+        "mmproj_error": True,
+        "mmproj_filename": str(mmproj_filename or ""),
+    }
+    print("LOCALCOLAB_EVENT=" + json.dumps(payload, separators=(",", ":")), flush=True)
+
+
+def build_download_plan(filename, mmproj_filename=None):
+    plan = [{"role": "model", "filename": _validate_gguf_filename(filename)}]
+    if mmproj_filename:
+        plan.append({"role": "mmproj", "filename": _validate_gguf_filename(mmproj_filename)})
+    return plan
 
 
 def _detect_quant_label(filename):
@@ -450,6 +548,7 @@ def choose_gguf_file(repo_id, free_vram):
     emit("selecting_quant", "Selecting a balanced compatible GGUF quantization for the allocated GPU.", 68)
     info = HfApi().model_info(repo_id=repo_id, files_metadata=True)
     candidates = []
+    mmproj_candidates = []
     pref_index = {quant: idx for idx, quant in enumerate(AUTO_QUANT_PREFERENCE)}
     unknown_idx = len(AUTO_QUANT_PREFERENCE)
     for sibling in getattr(info, "siblings", []) or []:
@@ -462,6 +561,9 @@ def choose_gguf_file(repo_id, free_vram):
             continue
         lfs = getattr(sibling, "lfs", None)
         size = getattr(sibling, "size", None) or (getattr(lfs, "size", None) if lfs else None)
+        if _is_mmproj_filename(filename):
+            mmproj_candidates.append({"filename": filename, "size_bytes": int(size) if size else None})
+            continue
         if not size:
             continue
         quant = _detect_quant_label(filename)
@@ -469,7 +571,13 @@ def choose_gguf_file(repo_id, free_vram):
         candidates.append((filename, int(size), rank, quant))
     if not candidates:
         raise RuntimeError("No single-file GGUF model with size metadata was found in this repository.")
-    budget_gb = max(0.5, free_vram - 2.0) * 0.82
+    effective_free_vram = float(free_vram)
+    if mmproj_candidates:
+        smallest_mmproj = sorted(mmproj_candidates, key=_mmproj_size_sort_key)[0]
+        mm_bytes = smallest_mmproj.get("size_bytes") or 0
+        if mm_bytes > 0:
+            effective_free_vram = max(0.5, effective_free_vram - (mm_bytes / (1024 ** 3)))
+    budget_gb = max(0.5, effective_free_vram - 2.0) * 0.82
     fitting = [item for item in candidates if item[1] / (1024 ** 3) <= budget_gb]
     if fitting:
         # Prefer balanced Q4_K_M (then Q5_K_M/Q4_K_S class); only fall back to larger quants if none exist.
@@ -488,6 +596,10 @@ def choose_gguf_file(repo_id, free_vram):
     else:
         selected = min(candidates, key=lambda item: item[1])
         reason = f"all GGUF files exceed {budget_gb:.2f} GB VRAM budget; selected smallest available file"
+    if mmproj_candidates:
+        matched_mmproj = select_mmproj(mmproj_candidates, selected_filename=selected[0])
+        if matched_mmproj is not None:
+            _AUTO_SELECTED_MMPROJ[repo_id] = matched_mmproj
     emit("selecting_quant", f"Selected {selected[0]} ({selected[1] / (1024 ** 3):.2f} GB) — {reason}.", 70)
     return selected[0]
 
@@ -555,7 +667,7 @@ class _FallbackTqdm:
         self.close()
 
 
-def _build_progress_tqdm_class():
+def _build_progress_tqdm_class(file_label=None, step_start=0, step_end=100, progress_start=72, progress_end=86):
     import threading
     try:
         from tqdm import tqdm as base_tqdm
@@ -604,11 +716,18 @@ def _build_progress_tqdm_class():
                             high_water[0] = pct
                             emit_pct = pct
                     if emit_pct is not None:
+                        mapped_step = int(step_start + (emit_pct / 100.0) * (step_end - step_start))
+                        mapped_prog = int(progress_start + (emit_pct / 100.0) * (progress_end - progress_start))
+                        msg = (
+                            f"Downloading {file_label} ({emit_pct}%)."
+                            if file_label
+                            else f"Downloading model to Colab ({emit_pct}%)."
+                        )
                         _safe_emit(
                             "downloading_model",
-                            f"Downloading model to Colab ({emit_pct}%).",
-                            72 + int(emit_pct * 0.14),
-                            step_progress=emit_pct,
+                            msg,
+                            mapped_prog,
+                            step_progress=mapped_step,
                         )
             except Exception:
                 pass
@@ -643,11 +762,23 @@ def _build_progress_tqdm_class():
     return _ProgressTqdm
 
 
-def download_model(free_vram):
+def _download_single_hf_file(hf_hub_download, repo_id, filename, progress_cls):
+    try:
+        import inspect
+        if "tqdm_class" in inspect.signature(hf_hub_download).parameters:
+            return hf_hub_download(repo_id=repo_id, filename=filename,
+                                   local_dir=str(MODEL_DIR), tqdm_class=progress_cls)
+        return hf_hub_download(repo_id=repo_id, filename=filename,
+                               local_dir=str(MODEL_DIR))
+    except TypeError:
+        return hf_hub_download(repo_id=repo_id, filename=filename,
+                               local_dir=str(MODEL_DIR))
+
+
+def download_session_files(free_vram):
     import warnings
     os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
     warnings.filterwarnings("ignore", message=".*HF_TOKEN.*")
-    _safe_emit("downloading_model", "Downloading the selected GGUF file to the Colab VM.", 72, step_progress=0)
     try:
         from huggingface_hub import hf_hub_download
     except ImportError:
@@ -657,25 +788,84 @@ def download_model(free_vram):
     repo_id = CONFIG["repo_id"]
     if not _REPO_RE.fullmatch(repo_id) or ".." in repo_id:
         raise RuntimeError("Invalid Hugging Face repository identifier.")
-    filename = CONFIG["filename"]
-    if filename == "__auto__":
-        filename = choose_gguf_file(repo_id, free_vram)
-    filename = _validate_gguf_filename(filename)
+    raw_filename = CONFIG["filename"]
+    was_auto = (raw_filename == "__auto__")
+    filename = choose_gguf_file(repo_id, free_vram) if was_auto else raw_filename
+    mmproj_filename = (CONFIG.get("mmproj_filename") or "").strip() or None
+    if was_auto and repo_id in _AUTO_SELECTED_MMPROJ:
+        auto_mm = _AUTO_SELECTED_MMPROJ.get(repo_id)
+        if auto_mm and auto_mm.get("filename"):
+            mmproj_filename = str(auto_mm["filename"]).strip() or mmproj_filename
+    plan = build_download_plan(filename, mmproj_filename)
+    filename = plan[0]["filename"]
+    mmproj_filename = plan[1]["filename"] if len(plan) > 1 else None
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    _ProgressTqdm = _build_progress_tqdm_class()
+
+    if not mmproj_filename:
+        _safe_emit("downloading_model", "Downloading the selected GGUF file to the Colab VM.", 72, step_progress=0)
+        progress_cls = _build_progress_tqdm_class()
+        path = _download_single_hf_file(hf_hub_download, repo_id, filename, progress_cls)
+        _safe_emit("downloading_model", f"Model download complete: {filename}.", 86, step_progress=100)
+        return Path(path), filename, None, None
+
+    _safe_emit(
+        "downloading_model",
+        f"Downloading model {filename} (0%) and vision projector {mmproj_filename} (pending).",
+        72,
+        step_progress=0,
+    )
+    model_progress_cls = _build_progress_tqdm_class(
+        file_label=f"model {filename}",
+        step_start=0,
+        step_end=85,
+        progress_start=72,
+        progress_end=84,
+    )
+    model_path = Path(_download_single_hf_file(hf_hub_download, repo_id, filename, model_progress_cls))
+
+    _safe_emit(
+        "downloading_model",
+        f"Model ready ({filename}, 100%). Downloading vision projector {mmproj_filename} (0%).",
+        84,
+        step_progress=85,
+    )
+    mmproj_progress_cls = _build_progress_tqdm_class(
+        file_label=f"vision projector {mmproj_filename}",
+        step_start=85,
+        step_end=100,
+        progress_start=84,
+        progress_end=86,
+    )
     try:
-        import inspect
-        if "tqdm_class" in inspect.signature(hf_hub_download).parameters:
-            path = hf_hub_download(repo_id=repo_id, filename=filename,
-                                   local_dir=str(MODEL_DIR), tqdm_class=_ProgressTqdm)
-        else:
-            path = hf_hub_download(repo_id=repo_id, filename=filename,
-                                   local_dir=str(MODEL_DIR))
-    except TypeError:
-        path = hf_hub_download(repo_id=repo_id, filename=filename,
-                               local_dir=str(MODEL_DIR))
-    _safe_emit("downloading_model", f"Model download complete: {filename}.", 86, step_progress=100)
-    return Path(path), filename
+        mmproj_path = Path(_download_single_hf_file(hf_hub_download, repo_id, mmproj_filename, mmproj_progress_cls))
+    except Exception as exc:
+        err_msg = (
+            f"Vision projector download failed for {mmproj_filename}: {exc}. "
+            "Refusing to fall back to text-only mode."
+        )
+        _emit_mmproj_error(err_msg, mmproj_filename)
+        raise RuntimeError(err_msg) from None
+
+    if not mmproj_path.is_file() or mmproj_path.stat().st_size <= 0:
+        err_msg = (
+            f"Vision projector file {mmproj_filename} was missing or empty after download. "
+            "Refusing to fall back to text-only mode."
+        )
+        _emit_mmproj_error(err_msg, mmproj_filename)
+        raise RuntimeError(err_msg)
+
+    _safe_emit(
+        "downloading_model",
+        f"Downloads complete: {filename} (100%) + {mmproj_filename} (100%).",
+        86,
+        step_progress=100,
+    )
+    return model_path, filename, mmproj_path, mmproj_filename
+
+
+def download_model(free_vram):
+    model_path, filename, _mmproj_path, _mmproj_filename = download_session_files(free_vram)
+    return model_path, filename
 
 
 CONTEXT_SIZE_MAP = {
@@ -701,7 +891,7 @@ KV_CACHE_TYPE_BYTES = {
 }
 DEFAULT_KV_CACHE_TYPE = "q8_0"  # 1.0625 B/elem; ~47% KV VRAM savings, FA Q8_0 kernels verified on sm75/sm89
 
-# Explicit llama-server prompt-caching & throughput tuning constants (verified in pinned v1.1.1 build).
+# Explicit llama-server prompt-caching & throughput tuning constants (verified in pinned b13514 build).
 PROMPT_CACHE_REUSE_MIN = 256      # --cache-reuse 256: KV-shift reuse of >=256-token matching chunks
 PROMPT_CACHE_RAM_MIB = 4096       # --cache-ram 4096: cap host RAM prompt cache at 4 GiB
 SLOT_PROMPT_SIMILARITY = 0.5      # --slot-prompt-similarity 0.5: route prefixes to best-matching slot
@@ -712,6 +902,9 @@ UBATCH_SIZE = 1024                # --ubatch-size for prompt prefill throughput
 CONTEXT_STEPS = (32768, 49152, 65536, 98304, 131072, 196608, 262144)
 ALL_CONTEXT_STEPS = (8192, 16384, 24576) + CONTEXT_STEPS
 AGENT_COMFORT_FLOOR = 65536
+AGENT_PER_SLOT_FLOOR = 131072
+CONTEXT_HEADROOM_TOKENS = 4096
+CONTEXT_HEADROOM_STEP = 1024
 AGENT_MAX_AUTO_PARALLEL = 2
 DEFAULT_MAX_AUTO_PARALLEL = 4
 MIN_PER_SLOT_CONTEXT = 32768
@@ -725,6 +918,12 @@ _OOM_RE = re.compile(
 _FA_UNSUPPORTED_RE = re.compile(
     r"flash.?attn.*(?:not supported|unsupported|failed|invalid|error)|"
     r"cache-type-v.*flash|unknown argument.*flash-attn",
+    re.IGNORECASE,
+)
+_MMPROJ_ERROR_RE = re.compile(
+    r"mmproj|mtmd|clip_model_load|"
+    r"failed to load.*(?:projector|clip|vision|mmproj)|"
+    r"(?:unknown|invalid) argument.*--mmproj",
     re.IGNORECASE,
 )
 
@@ -1064,6 +1263,27 @@ def round_down_context(raw_tokens, native_context=None):
     return floor
 
 
+def _per_slot_floor_for_preset(usage_preset):
+    preset = str(usage_preset or "").strip().lower()
+    if preset == "agent":
+        return AGENT_PER_SLOT_FLOOR
+    return AGENT_COMFORT_FLOOR
+
+
+def apply_context_headroom(base_context, raw_max_ctx, native_context=None,
+                           headroom_tokens=CONTEXT_HEADROOM_TOKENS,
+                           step=CONTEXT_HEADROOM_STEP):
+    """Reserve a small token headroom above base_context when VRAM & native limits allow."""
+    upper = min(int(raw_max_ctx), ALL_CONTEXT_STEPS[-1])
+    if native_context and int(native_context) > 0:
+        upper = min(upper, int(native_context))
+    spare = max(0, upper - int(base_context))
+    if spare < int(step) or int(headroom_tokens) <= 0:
+        return int(base_context)
+    extra = min(int(headroom_tokens), (spare // int(step)) * int(step))
+    return int(base_context) + extra
+
+
 def _max_auto_parallel_for_preset(usage_preset):
     preset = str(usage_preset or "").strip().lower()
     if preset == "agent":
@@ -1072,41 +1292,54 @@ def _max_auto_parallel_for_preset(usage_preset):
 
 
 def select_auto_parallel(total_context, usage_preset=None, max_parallel=None):
-    """Prefer 1 slot with the largest context; scale parallel only while per-slot >= 65536.
+    """Prefer 1 slot with the largest context; scale parallel only when per-slot >= floor.
 
-    Agent preset caps auto-parallel at 2 slots (e.g. 131072 x 2 at 262144 total);
-    Chat / uncapped presets can scale up to 4 slots.
+    Agent preset uses a 131072 per-slot floor and caps auto-parallel at 2 slots
+    (e.g. 131072 x 1 at 131072..196608, 131072 x 2 at 262144 total).
+    Chat / uncapped presets keep the 65536 floor and can scale up to 4 slots.
     """
     cap = int(max_parallel) if max_parallel is not None else _max_auto_parallel_for_preset(usage_preset)
-    if cap >= 4 and total_context >= 4 * AGENT_COMFORT_FLOOR:
+    floor = _per_slot_floor_for_preset(usage_preset)
+    if cap >= 4 and total_context >= 4 * floor:
         return 4
-    if cap >= 2 and total_context >= 2 * AGENT_COMFORT_FLOOR:
+    if cap >= 2 and total_context >= 2 * floor:
         return 2
     return 1
 
 
 def format_sizing_summary(context, parallel, model_gb, kv_bytes_per_token, total_vram,
-                          is_estimate=False, is_manual=False, kv_cache_type=DEFAULT_KV_CACHE_TYPE):
+                          is_estimate=False, is_manual=False, kv_cache_type=DEFAULT_KV_CACHE_TYPE,
+                          mmproj_gb=0.0, native_context_capped=False):
     per_slot = int(context) // max(1, int(parallel))
     kv_kb = float(kv_bytes_per_token) / 1024.0
     slot_label = "1 slot" if int(parallel) == 1 else f"{int(parallel)} slots"
     est_suffix = " est." if is_estimate else ""
     total_suffix = f"{int(context)} total; " if int(parallel) > 1 else ""
     mode_suffix = ", manual" if is_manual else ""
+    native_suffix = ", model native context limit" if (native_context_capped and not is_manual) else ""
     kv_type = str(kv_cache_type or DEFAULT_KV_CACHE_TYPE).lower()
+    mm_part = f" + mmproj {float(mmproj_gb):.2f} GB" if float(mmproj_gb or 0.0) > 0 else ""
     return (
         f"Context {per_slot} x {slot_label} "
-        f"({total_suffix}model {model_gb:.2f} GB, KV {kv_type} ~{kv_kb:.1f} KB/token{est_suffix}, "
-        f"VRAM {total_vram:.1f} GB{mode_suffix})"
+        f"({total_suffix}model {model_gb:.2f} GB{mm_part}, KV {kv_type} ~{kv_kb:.1f} KB/token{est_suffix}, "
+        f"VRAM {total_vram:.1f} GB{mode_suffix}{native_suffix})"
     )
 
 
 def choose_runtime_details(model_path, total_vram, free_vram, config=None,
-                           kv_cache_type=DEFAULT_KV_CACHE_TYPE):
+                           kv_cache_type=DEFAULT_KV_CACHE_TYPE,
+                           mmproj_path=None, mmproj_size_bytes=None):
     cfg = CONFIG if config is None else config
     kv_type = str(kv_cache_type or DEFAULT_KV_CACHE_TYPE).lower()
     path = Path(model_path)
     model_gb = path.stat().st_size / (1024 ** 3)
+    mmproj_gb = 0.0
+    if mmproj_path is not None:
+        mm_p = Path(mmproj_path)
+        if mm_p.is_file():
+            mmproj_gb = mm_p.stat().st_size / (1024 ** 3)
+    if mmproj_gb <= 0.0 and mmproj_size_bytes and float(mmproj_size_bytes) > 0:
+        mmproj_gb = float(mmproj_size_bytes) / (1024 ** 3)
     meta = read_gguf_metadata(path)
     kv_bytes, is_hybrid = (
         kv_bytes_per_token_from_metadata(meta, kv_cache_type=kv_type) if meta else (0.0, False)
@@ -1120,16 +1353,30 @@ def choose_runtime_details(model_path, total_vram, free_vram, config=None,
         native_context = None
         sizing_source = "fallback_estimate"
 
-    budget_gb = max(0.0, float(total_vram) - model_gb - COMPUTE_BUFFER_GB - SAFETY_MARGIN_GB)
+    budget_gb = max(0.0, float(total_vram) - model_gb - mmproj_gb - COMPUTE_BUFFER_GB - SAFETY_MARGIN_GB)
     budget_bytes = budget_gb * (1024 ** 3)
     raw_max_ctx = int(budget_bytes // kv_bytes) if kv_bytes > 0 else 0
-    auto_context = round_down_context(raw_max_ctx, native_context=native_context)
+
+    usage_preset = str(cfg.get("usage_preset", "agent") or "agent").strip().lower()
+    base_auto_context = round_down_context(raw_max_ctx, native_context=native_context)
+    auto_context = (
+        apply_context_headroom(base_auto_context, raw_max_ctx, native_context=native_context)
+        if usage_preset == "agent"
+        else base_auto_context
+    )
 
     raw_context = str(cfg.get("context_size", "AUTO") or "AUTO")
     manual_context = raw_context in CONTEXT_SIZE_MAP
     context = CONTEXT_SIZE_MAP[raw_context] if manual_context else auto_context
+    context_headroom = 0 if manual_context else max(0, context - base_auto_context)
+    native_context_capped = bool(
+        not manual_context
+        and native_context is not None
+        and int(native_context) > 0
+        and raw_max_ctx >= int(native_context)
+        and int(native_context) <= ALL_CONTEXT_STEPS[-1]
+    )
 
-    usage_preset = str(cfg.get("usage_preset", "agent") or "agent").strip().lower()
     raw_parallel = str(cfg.get("parallel_requests", "AUTO") or "AUTO")
     manual_parallel = raw_parallel in ("1", "2", "4")
     parallel = (
@@ -1143,16 +1390,22 @@ def choose_runtime_details(model_path, total_vram, free_vram, config=None,
         is_estimate=(sizing_source == "fallback_estimate"),
         is_manual=(manual_context or manual_parallel),
         kv_cache_type=kv_type,
+        mmproj_gb=mmproj_gb,
+        native_context_capped=native_context_capped,
     )
     return {
         "parallel": parallel,
         "context": context,
+        "base_context": base_auto_context,
+        "context_headroom": context_headroom,
         "per_slot_context": context // max(1, parallel),
         "model_gb": model_gb,
+        "mmproj_gb": mmproj_gb,
         "kv_bytes_per_token": kv_bytes,
         "kv_cache_type": kv_type,
         "budget_gb": budget_gb,
         "native_context": native_context,
+        "native_context_capped": native_context_capped,
         "sizing_source": sizing_source,
         "is_hybrid": is_hybrid,
         "manual_context": manual_context,
@@ -1172,7 +1425,11 @@ def select_server_tuning(gpu_name, total_vram, flash_attn=True, kv_cache_type=No
     fa_enabled = bool(flash_attn)
     # llama.cpp requires Flash Attention for quantized V cache; fall back to f16 if FA is off.
     kv_type = "f16" if not fa_enabled else str(kv_cache_type or DEFAULT_KV_CACHE_TYPE).lower()
-    is_l4_or_larger = float(total_vram or 0.0) >= 20.0 or "L4" in (gpu_name or "").upper()
+    is_l4_or_larger = (
+        float(total_vram or 0.0) >= 20.0
+        or "L4" in (gpu_name or "").upper()
+        or "A100" in (gpu_name or "").upper()
+    )
     caching_enabled = bool(CONFIG.get("prompt_caching", True)) if cache_prompt is None else bool(cache_prompt)
     return {
         "flash_attn": fa_enabled,
@@ -1186,7 +1443,7 @@ def select_server_tuning(gpu_name, total_vram, flash_attn=True, kv_cache_type=No
     }
 
 
-def build_llama_server_command(binary, model_path, context, parallel, alias, tuning):
+def build_llama_server_command(binary, model_path, context, parallel, alias, tuning, mmproj_path=None):
     """Build llama-server argv with verified prompt caching, batching, FA, and KV cache flags.
 
     Never passes --slot-save-path so prompt cache stays strictly in-memory for the active session.
@@ -1203,6 +1460,8 @@ def build_llama_server_command(binary, model_path, context, parallel, alias, tun
         "--batch-size", str(int(tuning["batch_size"])),
         "--ubatch-size", str(int(tuning["ubatch_size"])),
     ]
+    if mmproj_path:
+        command.extend(["--mmproj", str(mmproj_path)])
     if tuning.get("cache_prompt", True):
         command.extend([
             "--cache-prompt",
@@ -1230,6 +1489,10 @@ def _is_oom_error(text):
 
 def _is_flash_attn_error(text):
     return bool(_FA_UNSUPPORTED_RE.search(text or ""))
+
+
+def _is_mmproj_load_error(text):
+    return bool(_MMPROJ_ERROR_RE.search(text or ""))
 
 
 def _next_lower_context(current_context):
@@ -1273,7 +1536,8 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
                        poll_interval=2.0, max_polls=180, tuning=None,
                        auto_context_recompute=None,
                        heartbeat_interval=SERVER_HEALTH_HEARTBEAT_INTERVAL,
-                       health_timeout=SERVER_HEALTH_TIMEOUT_SECONDS):
+                       health_timeout=SERVER_HEALTH_TIMEOUT_SECONDS,
+                       mmproj_path=None, mmproj_filename=None):
     context = int(initial_context)
     parallel = int(initial_parallel)
     active_tuning = tuning if tuning is not None else select_server_tuning("", 15.0)
@@ -1290,6 +1554,7 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
         command = build_llama_server_command(
             binary, model_path, context, parallel,
             CONFIG["repo_id"].split("/")[-1], active_tuning,
+            mmproj_path=mmproj_path,
         )
         server = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
@@ -1330,6 +1595,16 @@ def start_llama_server(binary, model_path, initial_context, initial_parallel,
                     tail = raw.decode("utf-8", errors="replace")[-1000:].strip()
             except OSError:
                 pass
+            if mmproj_path and _is_mmproj_load_error(attempt_log):
+                mm_name = mmproj_filename or Path(mmproj_path).name
+                err_msg = (
+                    f"llama-server failed to load vision projector {mm_name}. "
+                    "Refusing to fall back to text-only mode."
+                )
+                if tail:
+                    err_msg += f" Details: {tail}"
+                _emit_mmproj_error(err_msg, mm_name)
+                raise RuntimeError(err_msg)
             if active_tuning.get("flash_attn") and not fa_fallback_used and _is_flash_attn_error(attempt_log):
                 fa_fallback_used = True
                 active_tuning["flash_attn"] = False
@@ -1390,10 +1665,18 @@ def main():
     gpu_name, total_vram, free_vram = gpu_info()
     emit("gpu_ready", f"Allocated {gpu_name} ({total_vram:.1f} GB VRAM).", 12)
     binary, build_info = build_server(gpu_name)
-    model_path, selected_filename = download_model(free_vram)
+    model_path, selected_filename, mmproj_path, mmproj_filename = download_session_files(free_vram)
+    mmproj_size_bytes = (
+        int(mmproj_path.stat().st_size)
+        if mmproj_path is not None and mmproj_path.is_file()
+        else None
+    )
     tuning = select_server_tuning(gpu_name, total_vram)
     details = choose_runtime_details(
-        model_path, total_vram, free_vram, kv_cache_type=tuning["kv_cache_type"],
+        model_path, total_vram, free_vram,
+        kv_cache_type=tuning["kv_cache_type"],
+        mmproj_path=mmproj_path,
+        mmproj_size_bytes=mmproj_size_bytes,
     )
     if details["sizing_source"] == "fallback_estimate":
         emit(
@@ -1413,7 +1696,10 @@ def main():
 
     def _recompute_for_kv(new_kv_type):
         new_details = choose_runtime_details(
-            model_path, total_vram, free_vram, kv_cache_type=new_kv_type,
+            model_path, total_vram, free_vram,
+            kv_cache_type=new_kv_type,
+            mmproj_path=mmproj_path,
+            mmproj_size_bytes=mmproj_size_bytes,
         )
         return new_details["context"], new_details["parallel"]
 
@@ -1422,23 +1708,35 @@ def main():
         auto_parallel=not details["manual_parallel"],
         tuning=tuning,
         auto_context_recompute=_recompute_for_kv if not details["manual_context"] else None,
+        mmproj_path=mmproj_path,
+        mmproj_filename=mmproj_filename,
     )
     final_kv_type = tuning["kv_cache_type"]
     if final_kv_type != details["kv_cache_type"]:
         details = choose_runtime_details(
-            model_path, total_vram, free_vram, kv_cache_type=final_kv_type,
+            model_path, total_vram, free_vram,
+            kv_cache_type=final_kv_type,
+            mmproj_path=mmproj_path,
+            mmproj_size_bytes=mmproj_size_bytes,
         )
+    final_native_capped = bool(details["native_context_capped"] and oom_retries == 0)
     sizing_summary = format_sizing_summary(
         context, parallel, details["model_gb"], details["kv_bytes_per_token"], total_vram,
         is_estimate=(details["sizing_source"] == "fallback_estimate"),
         is_manual=(details["manual_context"] or details["manual_parallel"]),
         kv_cache_type=final_kv_type,
+        mmproj_gb=details["mmproj_gb"],
+        native_context_capped=final_native_capped,
     )
     if oom_retries > 0:
         sizing_summary += f" [after {oom_retries} OOM step-down(s)]"
     data = {
         "gpu_name": gpu_name,
         "filename": selected_filename,
+        "vision": mmproj_path is not None,
+        "mmproj_filename": mmproj_filename,
+        "mmproj_size_bytes": mmproj_size_bytes if mmproj_path else None,
+        "mmproj_gb": round(details["mmproj_gb"], 2),
         "vram_total_gb": round(total_vram, 2),
         "vram_free_gb": round(free_vram, 2),
         "parallel": parallel,
@@ -1452,6 +1750,8 @@ def main():
         "ubatch_size": int(tuning["ubatch_size"]),
         "cache_prompt": bool(tuning["cache_prompt"]),
         "cache_reuse": int(tuning["cache_reuse"]),
+        "native_context": details["native_context"],
+        "native_context_capped": final_native_capped,
         "sizing_source": details["sizing_source"],
         "sizing_summary": sizing_summary,
         "oom_retries": oom_retries,

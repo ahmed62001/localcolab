@@ -156,3 +156,109 @@ def test_openai_proxy_tracks_cache_reported_flag_and_state_exposes_summary(tmp_p
         assert sm["gpu_tier"] == "T4"
         assert sm["elapsed_seconds"] >= 1790
         assert sm["estimate_min_cu"] is not None and sm["estimate_max_cu"] > sm["estimate_min_cu"]
+
+
+def test_live_metrics_events_published_on_start_stream_and_completion(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    events = EventBus()
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+
+    def fake_upstream(request):
+        async def create_client():
+            def handler(req):
+                body = req.read().decode("utf-8")
+                if '"stream": true' in body or '"stream":true' in body:
+                    if "fallback" in body:
+                        sse = (
+                            'data: {"choices":[{"delta":{"content":"hello "}}]}\n\n'
+                            'data: {"choices":[{"delta":{"content":"world"}}]}\n\n'
+                            "data: [DONE]\n\n"
+                        ).encode("utf-8")
+                    else:
+                        sse = (
+                            'data: {"choices":[{"delta":{"content":"Hi "}}]}\n\n'
+                            'data: {"choices":[{"delta":{"content":"there"}}]}\n\n'
+                            'data: {"choices":[],"usage":{"prompt_tokens":40,"completion_tokens":10,"total_tokens":50},"timings":{"predicted_n":10,"predicted_per_second":22.0,"cache_n":20,"prompt_n":20,"prompt_ms":50.0}}\n\n'
+                            "data: [DONE]\n\n"
+                        ).encode("utf-8")
+                    return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse)
+                return httpx.Response(200, json={
+                    "id": "ns1",
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 25, "total_tokens": 125},
+                    "timings": {"predicted_n": 25, "predicted_per_second": 28.5, "cache_n": 50, "prompt_n": 50, "prompt_ms": 80.0},
+                })
+            return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        return create_client()
+
+    monkeypatch.setattr(openai_module, "_upstream", fake_upstream)
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.events = events
+        c.app.state.store.replace_session({
+            "status": "running",
+            "gpu": "T4",
+            "started_at": (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),
+        })
+        headers = {"Authorization": f"Bearer {store.get('api_key')}"}
+
+        # 1. Non-streaming: publishes live start (request_count=1) and final completion snapshot
+        r1 = c.post("/v1/chat/completions", json={"model": "m", "messages": [{"role": "user", "content": "hi"}]}, headers=headers)
+        assert r1.status_code == 200
+        m1 = [e for e in events.history if e.get("type") == "metrics"]
+        assert len(m1) >= 2
+        assert m1[0]["live"] is True and m1[0]["request_count"] == 1
+        assert m1[-1]["live"] is False
+        assert m1[-1]["request_count"] == 1
+        assert m1[-1]["token_count"] == 125
+        assert m1[-1]["generation_speed"] == 28.5
+
+        # 2. Streaming with usage/timings: start, mid-stream live delta, and final authoritative snapshot (no double-count)
+        events.history.clear()
+        with c.stream("POST", "/v1/chat/completions", json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "s"}]}, headers=headers) as r2:
+            assert r2.status_code == 200
+            _ = r2.read()
+        m2 = [e for e in events.history if e.get("type") == "metrics"]
+        assert len(m2) >= 3
+        assert m2[0]["live"] is True and m2[0]["request_count"] == 2
+        assert any(e.get("live") is True and e["token_count"] > 125 for e in m2[1:-1])
+        assert m2[-1]["live"] is False
+        assert m2[-1]["request_count"] == 2
+        assert m2[-1]["token_count"] == 175
+        assert m2[-1]["generation_speed"] == 22.0
+        assert store.get("session", "token_count") == 175
+
+        # 3. Streaming fallback without usage/timings still pushes final metrics snapshot
+        events.history.clear()
+        with c.stream("POST", "/v1/chat/completions", json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "fallback"}]}, headers=headers) as r3:
+            assert r3.status_code == 200
+            _ = r3.read()
+        m3 = [e for e in events.history if e.get("type") == "metrics"]
+        assert len(m3) >= 2
+        assert m3[-1]["live"] is False
+        assert m3[-1]["request_count"] == 3
+        assert m3[-1]["token_count"] > 175
+
+
+def test_events_websocket_skips_historical_metrics_and_streams_live_metrics(tmp_path, monkeypatch):
+    store = StateStore(tmp_path / "state.json")
+    events = EventBus()
+    monkeypatch.setattr(main_module, "StateStore", lambda: store)
+    monkeypatch.delenv("LOCALCOLAB_ADMIN_TOKEN", raising=False)
+
+    asyncio.run(events.publish({"type": "log", "level": "info", "message": "boot ok"}))
+    asyncio.run(events.publish({"type": "metrics", "request_count": 99, "token_count": 9999, "generation_speed": 88.0}))
+
+    with TestClient(main_module.app, base_url="http://127.0.0.1") as c:
+        c.app.state.events = events
+        with c.websocket_connect("/api/events", headers={"Host": "127.0.0.1", "Origin": "http://127.0.0.1"}) as ws:
+            first = ws.receive_json()
+            assert first["type"] == "log"
+            assert first["message"] == "boot ok"
+
+            # Publish a fresh live metrics event and verify it streams immediately
+            c.portal.call(events.publish, {"type": "metrics", "live": False, "request_count": 1, "token_count": 150, "generation_speed": 24.5})
+            second = ws.receive_json()
+            assert second["type"] == "metrics"
+            assert second["request_count"] == 1
+            assert second["token_count"] == 150
+            assert second["generation_speed"] == 24.5

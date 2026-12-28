@@ -179,23 +179,28 @@ def test_qwen35_9b_on_t4_exceeds_38103_tokens(tmp_path):
         total_size_bytes=size_bytes,
     )
     std = ns["choose_runtime_details"](std_model, 15.0, 14.5)
-    # Budget = 15.0 - 5.68 - 0.75 - 0.75 = 7.82 GiB -> ~120587 raw tokens -> rounded down to 98304
+    # Budget = 15.0 - 5.68 - 0.75 - 0.75 = 7.82 GiB -> ~120587 raw tokens -> base 98304 + 4096 headroom = 102400
     assert std["sizing_source"] == "gguf_metadata"
     assert std["kv_cache_type"] == "q8_0"
     assert std["kv_bytes_per_token"] == 69632.0
-    assert std["context"] == 98304
+    assert std["base_context"] == 98304
+    assert std["context_headroom"] == 4096
+    assert std["context"] == 102400
     assert std["parallel"] == 1
-    assert std["per_slot_context"] == 98304
+    assert std["per_slot_context"] == 102400
     assert std["per_slot_context"] > 38103
-    assert "Context 98304 x 1 slot" in std["sizing_summary"]
+    assert std["native_context_capped"] is False
+    assert "Context 102400 x 1 slot" in std["sizing_summary"]
     assert "model 5.68 GB" in std["sizing_summary"]
     assert "KV q8_0 ~68.0 KB/token" in std["sizing_summary"]
     assert "VRAM 15.0 GB" in std["sizing_summary"]
 
-    # Explicit f16 KV stays conservative: 128 KB/token -> 49152 x 1 slot
+    # Explicit f16 KV stays conservative: 128 KB/token -> base 49152 + 4096 headroom = 53248 x 1 slot
     std_f16 = ns["choose_runtime_details"](std_model, 15.0, 14.5, kv_cache_type="f16")
     assert std_f16["kv_bytes_per_token"] == 131072.0
-    assert std_f16["context"] == 49152
+    assert std_f16["base_context"] == 49152
+    assert std_f16["context_headroom"] == 4096
+    assert std_f16["context"] == 53248
     assert std_f16["parallel"] == 1
 
     # Hybrid metadata (full_attention_interval=4), default q8_0 KV: 17 KB/token
@@ -213,6 +218,8 @@ def test_qwen35_9b_on_t4_exceeds_38103_tokens(tmp_path):
     assert hyb["parallel"] == 2
     assert hyb["per_slot_context"] == 131072
     assert hyb["per_slot_context"] > 38103
+    assert hyb["native_context_capped"] is True
+    assert "model native context limit" in hyb["sizing_summary"]
     assert "Context 131072 x 2 slots" in hyb["sizing_summary"]
 
 
@@ -233,8 +240,10 @@ def test_sizing_math_small_large_l4_native_cap_and_rounding(tmp_path):
     small_model = _write_synthetic_gguf(tmp_path / "small-3b.gguf", small_entries, total_size_bytes=int(2.0 * GiB))
     small = ns["choose_runtime_details"](small_model, 15.0, 14.5)
     assert small["context"] == 131072
-    assert small["parallel"] == 2
-    assert small["per_slot_context"] == 65536
+    assert small["parallel"] == 1
+    assert small["per_slot_context"] == 131072
+    assert small["native_context_capped"] is True
+    assert "model native context limit" in small["sizing_summary"]
 
     # Native context cap strictly respected (e.g. 32768)
     capped_entries = list(small_entries)
@@ -243,6 +252,8 @@ def test_sizing_math_small_large_l4_native_cap_and_rounding(tmp_path):
     capped = ns["choose_runtime_details"](capped_model, 24.0, 23.0)
     assert capped["context"] == 32768
     assert capped["parallel"] == 1
+    assert capped["native_context_capped"] is True
+    assert "model native context limit" in capped["sizing_summary"]
 
     # Large 14B model (9.0 GB, ~192 KB/tok) on T4 vs L4
     large_entries = [
@@ -260,8 +271,12 @@ def test_sizing_math_small_large_l4_native_cap_and_rounding(tmp_path):
     l4_large = ns["choose_runtime_details"](large_model, 24.0, 23.0)
     assert l4_large["context"] > t4_large["context"]
     assert t4_large["parallel"] == 1
-    assert t4_large["context"] in ns["ALL_CONTEXT_STEPS"]
-    assert l4_large["context"] in ns["CONTEXT_STEPS"]
+    assert t4_large["base_context"] in ns["ALL_CONTEXT_STEPS"]
+    assert t4_large["context"] == 36864
+    assert l4_large["base_context"] in ns["CONTEXT_STEPS"]
+    assert l4_large["context"] == 131072
+    assert l4_large["parallel"] == 1
+    assert l4_large["native_context_capped"] is True
 
     # Rounding steps check
     assert ns["round_down_context"](40000) == 32768
@@ -273,7 +288,7 @@ def test_sizing_math_small_large_l4_native_cap_and_rounding(tmp_path):
     assert ns["round_down_context"](300000) == 262144
     assert ns["round_down_context"](300000, native_context=98304) == 98304
 
-    # Parallel comfort floor (65536/slot)
+    # Parallel comfort floor (65536/slot for Chat/uncapped; 131072/slot for Agent)
     assert ns["select_auto_parallel"](32768) == 1
     assert ns["select_auto_parallel"](49152) == 1
     assert ns["select_auto_parallel"](65536) == 1
@@ -281,6 +296,9 @@ def test_sizing_math_small_large_l4_native_cap_and_rounding(tmp_path):
     assert ns["select_auto_parallel"](131072) == 2
     assert ns["select_auto_parallel"](196608) == 2
     assert ns["select_auto_parallel"](262144) == 4
+    assert ns["select_auto_parallel"](131072, usage_preset="agent") == 1
+    assert ns["select_auto_parallel"](196608, usage_preset="agent") == 1
+    assert ns["select_auto_parallel"](262144, usage_preset="agent") == 2
 
 
 def test_missing_metadata_fallback_estimate(tmp_path):
@@ -444,3 +462,137 @@ def test_session_manager_persists_sizing_fields_and_ui_has_detail_context(tmp_pa
     js = (repo_root / "frontend" / "app.js").read_text("utf-8")
     assert 'id="detail-context"' in html
     assert "s.sizing_summary" in js
+
+
+def test_owner_l4_qwen27b_vision_agent_uses_single_132k_slot_not_65k_split(tmp_path):
+    """Reproduce owner's 2026-12-27 L4 session: 15.83 GB hybrid 64L model + 0.86 GB mmproj on 22.49 GB L4."""
+    ns = _load_bootstrap({
+        "repo_id": "DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF",
+        "context_size": "AUTO",
+        "parallel_requests": "AUTO",
+        "usage_preset": "agent",
+    })
+    entries = [
+        ("general.architecture", 8, "qwen35"),
+        ("qwen35.block_count", 4, 64),
+        ("qwen35.embedding_length", 4, 5120),
+        ("qwen35.context_length", 4, 262144),
+        ("qwen35.attention.head_count", 4, 24),
+        ("qwen35.attention.head_count_kv", 4, 4),
+        ("qwen35.attention.key_length", 4, 256),
+        ("qwen35.attention.value_length", 4, 256),
+        ("qwen35.full_attention_interval", 4, 4),
+    ]
+    model = _write_synthetic_gguf(
+        tmp_path / "qwen38-27b-q4km.gguf",
+        entries,
+        total_size_bytes=int(15.83 * GiB),
+    )
+    mmproj_bytes = 927606976
+
+    # Agent preset: 1 slot x 132096 (131072 base + 1024 headroom), comfortably fits 65612 tokens
+    agent = ns["choose_runtime_details"](model, 22.49, 22.0, mmproj_size_bytes=mmproj_bytes)
+    assert agent["kv_bytes_per_token"] == 34816.0
+    assert agent["base_context"] == 131072
+    assert agent["context_headroom"] == 1024
+    assert agent["context"] == 132096
+    assert agent["parallel"] == 1
+    assert agent["per_slot_context"] == 132096
+    assert agent["per_slot_context"] > 65612
+    assert agent["native_context_capped"] is False
+    assert "Context 132096 x 1 slot" in agent["sizing_summary"]
+    assert "model native context limit" not in agent["sizing_summary"]
+
+    # Chat preset AUTO on the same model/GPU remains unchanged (2 x 65536)
+    chat = ns["choose_runtime_details"](
+        model,
+        22.49,
+        22.0,
+        config={"usage_preset": "chat", "context_size": "AUTO", "parallel_requests": "AUTO"},
+        mmproj_size_bytes=mmproj_bytes,
+    )
+    assert chat["context"] == 131072
+    assert chat["context_headroom"] == 0
+    assert chat["parallel"] == 2
+    assert chat["per_slot_context"] == 65536
+    assert "Context 65536 x 2 slots" in chat["sizing_summary"]
+
+    # Manual overrides under Agent preset are strictly honored
+    manual = ns["choose_runtime_details"](
+        model,
+        22.49,
+        22.0,
+        config={"usage_preset": "agent", "context_size": "64k", "parallel_requests": "2"},
+        mmproj_size_bytes=mmproj_bytes,
+    )
+    assert manual["context"] == 65536
+    assert manual["context_headroom"] == 0
+    assert manual["parallel"] == 2
+    assert manual["per_slot_context"] == 32768
+    assert manual["manual_context"] is True
+    assert manual["manual_parallel"] is True
+    assert manual["native_context_capped"] is False
+
+
+def test_agent_headroom_and_native_context_limit_notice(tmp_path):
+    ns = _load_bootstrap({
+        "repo_id": "owner/model",
+        "context_size": "AUTO",
+        "parallel_requests": "AUTO",
+        "usage_preset": "agent",
+    })
+    # Budget ~70k raw tokens, native=262144 -> Agent gets 69632 (65536 + 4096), fitting 65612 tokens
+    assert ns["apply_context_headroom"](65536, 70000, native_context=262144) == 69632
+    assert ns["apply_context_headroom"](65536, 70000, native_context=262144) > 65612
+
+    # Tight budget (~65.8k raw tokens, <1024 spare) stays at 65536 (never exceeds VRAM budget)
+    assert ns["apply_context_headroom"](65536, 65800, native_context=262144) == 65536
+
+    # Native-capped 65536 model with generous VRAM budget stays at 65536 x 1 and labels native cap
+    capped_entries = [
+        ("general.architecture", 8, "llama"),
+        ("llama.block_count", 4, 28),
+        ("llama.embedding_length", 4, 3072),
+        ("llama.context_length", 4, 65536),
+        ("llama.attention.head_count", 4, 24),
+        ("llama.attention.head_count_kv", 4, 4),
+        ("llama.attention.key_length", 4, 128),
+        ("llama.attention.value_length", 4, 128),
+    ]
+    capped_model = _write_synthetic_gguf(tmp_path / "native-64k.gguf", capped_entries, total_size_bytes=int(2.0 * GiB))
+    capped = ns["choose_runtime_details"](capped_model, 15.0, 14.5)
+    assert capped["context"] == 65536
+    assert capped["context_headroom"] == 0
+    assert capped["parallel"] == 1
+    assert capped["native_context_capped"] is True
+    assert "model native context limit" in capped["sizing_summary"]
+
+    # SessionManager persists native_context / native_context_capped and resets on stop
+    class _FakeTunnel:
+        async def stop(self):
+            return None
+
+    store = StateStore(tmp_path / "state.json")
+    events = EventBus()
+    manager = SessionManager(object(), object(), _FakeTunnel(), store, events)
+    payload = {
+        "gpu_name": "Tesla T4",
+        "filename": "native-64k.gguf",
+        "vram_total_gb": 15.0,
+        "vram_free_gb": 10.0,
+        "context": 65536,
+        "parallel": 1,
+        "per_slot_context": 65536,
+        "native_context": 65536,
+        "native_context_capped": True,
+        "sizing_summary": capped["sizing_summary"],
+    }
+    asyncio.run(manager._cli_line("LOCALCOLAB_RESULT=" + json.dumps(payload)))
+    session = store.get("session", default={})
+    assert session["native_context"] == 65536
+    assert session["native_context_capped"] is True
+
+    asyncio.run(manager.stop())
+    after = store.get("session", default={})
+    assert after["native_context"] is None
+    assert after["native_context_capped"] is False

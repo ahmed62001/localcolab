@@ -8,6 +8,7 @@ from typing import Any
 GPU_CU_ESTIMATE_RANGES: dict[str, tuple[float, float]] = {
     "T4": (1.5, 2.5),
     "L4": (4.0, 6.0),
+    "A100": (10.0, 15.0),
 }
 
 COST_ESTIMATE_DISCLAIMER = (
@@ -16,15 +17,17 @@ COST_ESTIMATE_DISCLAIMER = (
 
 
 def resolve_gpu_tier(gpu: str | None, gpu_name: str | None = None) -> str | None:
-    """Normalize a GPU tier or nvidia-smi GPU name to 'T4', 'L4', or None."""
+    """Normalize a GPU tier or nvidia-smi GPU name to 'A100', 'L4', 'T4', or None."""
     for raw in (gpu, gpu_name):
         upper = (raw or "").strip().upper()
         if not upper:
             continue
-        if upper == "T4" or "T4" in upper:
-            return "T4"
+        if upper == "A100" or "A100" in upper:
+            return "A100"
         if upper == "L4" or "L4" in upper:
             return "L4"
+        if upper == "T4" or "T4" in upper:
+            return "T4"
     return None
 
 

@@ -157,7 +157,25 @@ def test_bootstrap_acquisition_order(tmp_path, monkeypatch):
     with pytest.raises(ns_mismatch["_PinnedDownloadError"], match="offline"):
         ns_mismatch["build_server"]("Tesla T4")
 
-    # 5. Google Drive copy for non-pinned GPU (A100) when enabled
+    # 4b. A100 uses pinned release (sm80) instead of source build
+    ns_a100 = _load_bootstrap({
+        "cached_archive": "",
+        "cached_archive_sha256": "",
+        "cached_arch": "",
+        "llama_cpp_ref": bm.PINNED_COMMIT,
+        "upload_build_to_drive": False,
+    }, tmp_path / "step_a100")
+    a100_calls = []
+    ns_a100["_download_pinned_release"] = lambda tier: (
+        a100_calls.append(tier) or (Path("/bin/true"), {"build_source": "pinned-release", "gpu_arch": "sm80"})
+    )
+    ns_a100["_build_from_pinned_commit"] = lambda *a, **k: (_ for _ in ()).throw(AssertionError("A100 must use pinned release"))
+    _, info_a100 = ns_a100["build_server"]("NVIDIA A100-SXM4-40GB")
+    assert info_a100["build_source"] == "pinned-release"
+    assert info_a100["gpu_arch"] == "sm80"
+    assert a100_calls == ["A100"]
+
+    # 5. Google Drive copy for non-pinned GPU (H100) when enabled
     ns3 = _load_bootstrap({
         "cached_archive": "",
         "cached_archive_sha256": "",
@@ -170,14 +188,14 @@ def test_bootstrap_acquisition_order(tmp_path, monkeypatch):
         drive_called.__setitem__("drive", True) or (Path("/bin/true"), {"build_source": "drive", "gpu_arch": arch})
     )
     ns3["_build_from_pinned_commit"] = lambda ref, gpu: (
-        drive_called.__setitem__("source", True) or (Path("/bin/true"), {"build_source": "source-build", "gpu_arch": "a100"})
+        drive_called.__setitem__("source", True) or (Path("/bin/true"), {"build_source": "source-build", "gpu_arch": "h100"})
     )
-    _, info3 = ns3["build_server"]("NVIDIA A100")
+    _, info3 = ns3["build_server"]("NVIDIA H100")
     assert info3["build_source"] == "drive"
     assert drive_called["drive"] is True
     assert drive_called["source"] is False
 
-    # 6. Source build fallback for A100/G4 when no cache, no pinned release, no Drive copy
+    # 6. Source build fallback for G4/H100 when no cache, no pinned release, no Drive copy
     ns4 = _load_bootstrap({
         "cached_archive": "",
         "cached_archive_sha256": "",
@@ -243,9 +261,10 @@ def test_get_builds_endpoint_returns_t4_and_l4(tmp_path, monkeypatch):
     resp = client.get("/api/builds")
     assert resp.status_code == 200
     builds = resp.json()["builds"]
-    assert [b["tier"] for b in builds] == ["T4", "L4"]
+    assert [b["tier"] for b in builds] == ["T4", "L4", "A100"]
     assert builds[0]["arch"] == "sm75"
     assert builds[1]["arch"] == "sm89"
+    assert builds[2]["arch"] == "sm80"
     assert builds[0]["downloaded"] is False
     assert builds[0]["verified"] is False
 

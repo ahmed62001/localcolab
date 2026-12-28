@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>LocalColab — Your local OpenAI-compatible endpoint</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=2.2.0">
+  <link rel="stylesheet" href="/assets/styles.css?v=2.3.0">
 </head>
 <body>
   <svg class="sprite" aria-hidden="true" focusable="false">
@@ -39,6 +39,8 @@
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></symbol>
     <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 14h18"/><circle cx="7" cy="16.5" r="1"/></symbol>
     <symbol id="i-context" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/><path d="M8 12h8"/></symbol>
@@ -119,10 +121,11 @@
             <div class="stat-row"><span class="ltr-val" id="stat-vram">VRAM —</span><b class="ltr-val" id="stat-vram-pct"></b></div>
             <div class="progress-track"><div class="progress-fill" id="vram-bar"></div></div>
             <div class="stat-foot"><i class="dot" id="stat-gpu-dot" aria-hidden="true"></i><span id="stat-gpu-name" data-i18n="waitingSession">Waiting for a session</span><span aria-hidden="true">·</span><span id="stat-state" data-i18n="ready">Ready</span></div>
+            <div class="gpu-fallback-badge" id="stat-gpu-fallback" hidden></div>
           </article>
           <article class="stat-card">
             <div class="stat-head"><span class="stat-icon-box"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></span><span class="stat-eyebrow" data-i18n="modelEyebrow">MODEL</span></div>
-            <div class="stat-value stat-value-model"><span class="ltr-val ellipsis" id="active-model" data-i18n="noModelRunning">No model running</span><code class="quant-pill" id="stat-model-quant" hidden></code></div>
+            <div class="stat-value stat-value-model"><span class="ltr-val ellipsis" id="active-model" data-i18n="noModelRunning">No model running</span><code class="quant-pill" id="stat-model-quant" hidden></code><span class="vision-badge" id="stat-model-vision" data-vision-marker="true" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="visionBadge">Vision</span></span></div>
             <div class="stat-sub ltr-val ellipsis" id="stat-model-file" data-i18n="selectModelHint">Select a GGUF model to start</div>
             <div class="stat-foot"><span id="stat-model-status" data-i18n="waitingSession">Waiting for a session</span></div>
           </article>
@@ -155,7 +158,7 @@
           </article>
 
           <article class="panel metrics-panel">
-            <div class="panel-header"><h2 data-i18n="liveMetrics">Live metrics</h2><div class="seg-group" role="group" aria-label="Metrics window"><button class="seg-btn" type="button" data-metrics-window="60">1m</button><button class="seg-btn active" type="button" data-metrics-window="300">5m</button><button class="seg-btn" type="button" data-metrics-window="3600">1h</button><span class="seg-live status-idle" id="metrics-live-pill">● Idle</span></div></div>
+            <div class="panel-header"><h2 data-i18n="liveMetrics">Live metrics</h2><span class="status-pill status-idle" id="metrics-live-pill">● Idle</span></div>
             <div class="metrics-chart-wrap">
               <svg id="metrics-chart" viewBox="0 0 560 190" role="img" aria-label="Generation speed chart">
                 <defs><linearGradient id="metrics-grad" x1="0" y1="0" x2="0" y2="1"><stop class="grad-a" offset="0"/><stop class="grad-b" offset="1"/></linearGradient></defs>
@@ -247,7 +250,7 @@
                   </div>
                   <div class="runtime-spec-row">
                     <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-layers"/></svg><span data-i18n="modelEyebrow">MODEL</span></span>
-                    <span class="runtime-spec-val"><b class="ltr-val ellipsis" id="detail-file">—</b><code class="quant-pill" id="session-rt-quant" hidden></code></span>
+                    <span class="runtime-spec-val"><b class="ltr-val ellipsis" id="detail-file">—</b><code class="quant-pill" id="session-rt-quant" hidden></code><span class="vision-badge" id="session-rt-vision" data-vision-marker="true" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="visionBadge">Vision</span></span></span>
                   </div>
                   <div class="runtime-spec-row">
                     <span class="runtime-spec-key"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-context"/></svg><span data-i18n="contextLabel">CONTEXT</span></span>
@@ -263,12 +266,23 @@
                   </div>
                 </div>
                 <div class="runtime-spec-footer"><span data-i18n="started">STARTED</span><b id="detail-started">—</b></div>
+                <div class="notice notice-amber session-downgrade-notice" id="session-downgrade-notice" hidden>
+                  <svg class="ico ico-sm" aria-hidden="true"><use href="#i-alert"/></svg>
+                  <div><b data-i18n="gpuDowngradeNoticeTitle">GPU stepped down</b><p id="session-downgrade-text"></p></div>
+                </div>
+                <div class="session-gpu-trace" id="session-gpu-trace" hidden>
+                  <div class="session-gpu-trace-head">
+                    <span data-i18n="gpuChainLabel">GPU CHAIN</span>
+                    <code class="ltr-val" id="session-gpu-chain-text"></code>
+                  </div>
+                  <div class="gpu-attempt-chips" id="session-gpu-attempt-chips"></div>
+                </div>
               </article>
 
               <article class="panel session-idle-card">
                 <div class="panel-header">
                   <div class="card-heading-inline"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><h2 data-i18n="idleAutoStopTitle">Idle auto-stop</h2></div>
-                  <label class="inline-toggle" for="session-idle-enabled"><span class="toggle-state" id="session-idle-state" data-i18n="stateOff">Off</span><input id="session-idle-enabled" type="checkbox"><i class="toggle" aria-hidden="true"></i></label>
+                  <label class="inline-toggle" for="session-idle-enabled"><span class="toggle-state is-on" id="session-idle-state" data-i18n="stateOn">On</span><input id="session-idle-enabled" type="checkbox" checked><i class="toggle" aria-hidden="true"></i></label>
                 </div>
                 <p class="panel-sub" data-i18n="idleAutoStopPrompt">Stop the session automatically if idle for:</p>
                 <div class="idle-duration-grid" role="group" aria-label="Idle timeout duration">
@@ -352,13 +366,24 @@
           </div>
 
           <div class="playground-composer is-disabled" id="playground-composer">
+            <input id="playground-image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+            <div class="pg-attachments-preview" id="playground-attachments-preview" hidden aria-label="Attached images"></div>
+            <p class="pg-attach-error" id="playground-attach-error" role="alert" hidden></p>
             <textarea id="playground-input" rows="2" disabled placeholder="Message the model…" data-i18n-placeholder="composerPlaceholder" aria-label="Message the model"></textarea>
             <div class="playground-composer-bar">
               <div class="playground-composer-meta">
                 <span class="pg-model-chip" id="playground-model-chip">
                   <svg class="ico ico-sm" aria-hidden="true"><use href="#i-sparkle"/></svg>
                   <span class="ltr-val" id="playground-model-chip-text" data-i18n="noModelShort">No model</span>
+                  <span class="vision-badge" id="playground-model-vision" data-vision-marker="true" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="visionBadge">Vision</span></span>
                 </span>
+                <div class="pg-attach-control">
+                  <button class="button button-secondary btn-xs pg-attach-btn" id="playground-attach-btn" type="button" disabled>
+                    <svg class="ico ico-sm" aria-hidden="true"><use href="#i-image"/></svg>
+                    <span data-i18n="pgAttachImage">Attach image</span>
+                  </button>
+                  <span class="pg-attach-reason" id="playground-attach-reason" data-i18n="pgAttachDisabledNoSession">Start a vision model to attach images</span>
+                </div>
                 <span class="composer-hint" id="playground-composer-hint" data-i18n="pgReasonNoSession">No active session — start a session to enable chat.</span>
               </div>
               <div class="playground-composer-actions">
@@ -379,7 +404,7 @@
 
       <section class="page" id="page-auth">
         <div class="settings-stack">
-          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">G</div><div><h2 data-i18n="colabAuthentication">Google Colab authentication</h2><p data-i18n="authHelp">Use the official Colab CLI authorization flow. LocalColab never asks for your Google password or cookies.</p></div><span class="status-pill status-idle" id="auth-pill">Signed out</span></div><div class="auth-flow" id="auth-flow"><div class="notice notice-amber" id="auth-storage-error" hidden><span>⚠</span><div><b id="auth-storage-error-title" data-i18n="storageErrorTitle">Token storage error</b><p id="auth-storage-error-text"></p></div></div><div class="auth-actions"><button class="button button-primary" id="auth-start" data-i18n="signInColab">Sign in with Google</button><button class="button button-danger button-lg" id="auth-signout" hidden data-i18n="signOut">Sign out</button></div><p class="auth-caption" data-i18n="withGoogleNotApp">with google not with app</p><label class="field-label" for="auth-code" id="auth-code-label" hidden data-i18n="authCodeLabel">AUTHORIZATION CODE FROM GOOGLE</label><div class="search-row" id="auth-code-row" hidden><input id="auth-code" type="text" placeholder="Paste authorization code only"><button class="button button-secondary" id="auth-submit" data-i18n="verifyCode">Verify</button></div><p class="auth-error-msg" id="auth-error" hidden></p><p class="field-hint" id="auth-hint" data-i18n="authHint">A browser-based code flow will appear here. Never paste your password, cookies, or session data.</p></div></article>
+          <article class="panel settings-panel"><div class="settings-title"><div class="settings-icon">G</div><div><h2 data-i18n="colabAuthentication">Google Colab authentication</h2><p data-i18n="authHelp">Use the official Colab CLI authorization flow. LocalColab never asks for your Google password or cookies.</p></div><span class="status-pill status-idle" id="auth-pill">Signed out</span></div><div class="auth-flow" id="auth-flow"><div class="notice notice-amber" id="auth-storage-error" hidden><span>⚠</span><div><b id="auth-storage-error-title" data-i18n="storageErrorTitle">Token storage error</b><p id="auth-storage-error-text"></p></div></div><div class="notice notice-amber cli-migration-notice" id="auth-cli-version-notice" hidden><span>⚠</span><div class="cli-migration-body"><b id="auth-cli-version-notice-title" data-i18n="cliVersionNoticeTitle">Google Colab CLI version warning</b><p id="auth-cli-version-notice-text"></p><ol class="cli-migration-steps" id="auth-cli-version-notice-steps" hidden></ol><div class="cli-migration-actions"><button class="button button-secondary btn-sm" id="auth-v1-confirm" type="button" hidden data-i18n="cliV1ConfirmBtn">I completed colab auth &amp; GCP setup</button><button class="button button-danger btn-sm" id="auth-v1-disable" type="button" hidden data-i18n="cliV1DisableBtn">Disable 1.0.0 mode</button></div></div></div><div class="auth-actions"><button class="button button-primary" id="auth-start" data-i18n="signInColab">Sign in with Google</button><button class="button button-danger button-lg" id="auth-signout" hidden data-i18n="signOut">Sign out</button></div><p class="auth-caption" data-i18n="withGoogleNotApp">with google not with app</p><label class="field-label" for="auth-code" id="auth-code-label" hidden data-i18n="authCodeLabel">AUTHORIZATION CODE FROM GOOGLE</label><div class="search-row" id="auth-code-row" hidden><input id="auth-code" type="text" placeholder="Paste authorization code only"><button class="button button-secondary" id="auth-submit" data-i18n="verifyCode">Verify</button></div><p class="auth-error-msg" id="auth-error" hidden></p><p class="field-hint" id="auth-hint" data-i18n="authHint">A browser-based code flow will appear here. Never paste your password, cookies, or session data.</p></div></article>
         </div>
       </section>
 
@@ -395,7 +420,7 @@
               <button class="button button-primary hf-search-btn" id="search-models" type="button"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-search"/></svg><span data-i18n="search">Search</span></button>
             </div>
             <div class="search-results" id="search-results" hidden></div>
-            <div class="selected-model-banner" id="selected-model-banner" hidden><div><small data-i18n="selectedModel">SELECTED MODEL</small><b class="ltr-val" id="selected-model-name"></b></div><button class="text-button" id="change-model" type="button" data-i18n="changeModel">Change model</button></div>
+            <div class="selected-model-banner" id="selected-model-banner" hidden><div><small data-i18n="selectedModel">SELECTED MODEL</small><div class="selected-model-title-row"><b class="ltr-val" id="selected-model-name"></b><span class="vision-badge" id="selected-model-vision" data-vision-marker="true" hidden><svg class="ico ico-sm" aria-hidden="true"><use href="#i-image"/></svg><span data-i18n="visionBadge">Vision</span></span></div></div><button class="text-button" id="change-model" type="button" data-i18n="changeModel">Change model</button></div>
 
             <div class="gguf-field-block">
               <label class="model-field-label" for="model-file"><span data-i18n="ggufFileLabel">GGUF file</span></label>
@@ -467,9 +492,10 @@
             </div>
             <div class="config-options">
               <div class="option-row">
-                <div class="option-meta"><span class="option-icon"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg></span><div><b data-i18n="gpuOption">GPU</b><small data-i18n="gpuOptionHelp">Auto tries T4 then L4; pick T4 or L4 to lock one tier</small></div></div>
-                <select id="gpu-selection" aria-label="GPU"><option value="AUTO">AUTO (T4 → L4)</option><option value="T4">T4</option><option value="L4">L4</option></select>
+                <div class="option-meta"><span class="option-icon"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg></span><div><b data-i18n="gpuOption">GPU</b><small data-i18n="gpuOptionHelp">AUTO tries A100 → L4 → T4. Picking a single GPU tries it first and steps down on capacity failure only (A100 → L4 → T4, L4 → T4, T4 has no lower tier). One request per tier, no retries, never silent.</small></div></div>
+                <select id="gpu-selection" aria-label="GPU"><option value="AUTO" data-i18n="gpuOptAuto">AUTO (A100 → L4 → T4)</option><option value="A100" data-i18n="gpuOptA100">A100 (→ L4 → T4)</option><option value="L4" data-i18n="gpuOptL4">L4 (→ T4)</option><option value="T4" data-i18n="gpuOptT4">T4 (no lower tier)</option></select>
               </div>
+              <div class="gpu-fallback-hint" id="gpu-fallback-hint"></div>
               <div class="option-row">
                 <div class="option-meta"><span class="option-icon"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-context"/></svg></span><div><b data-i18n="contextOption">Context</b><small data-i18n="contextOptionHelp">Token window per session; larger values need more VRAM</small></div></div>
                 <select id="context-size" aria-label="Context"><option value="AUTO">AUTO</option><option value="16k">16k</option><option value="32k">32k</option><option value="64k">64k</option><option value="128k">128k</option><option value="256k">256k</option><option value="500k" data-i18n="notRecommended">500k (not recommended)</option></select>
@@ -779,6 +805,18 @@
               <svg class="ico ico-sm" aria-hidden="true"><use href="#i-alert"/></svg>
               <div><b data-i18n="storageErrorTitle">Token storage error</b><p id="settings-auth-storage-error-text"></p></div>
             </div>
+            <div class="notice notice-amber settings-inline-notice cli-migration-notice" id="settings-cli-version-notice" hidden>
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-alert"/></svg>
+              <div class="cli-migration-body">
+                <b id="settings-cli-version-notice-title" data-i18n="cliVersionNoticeTitle">Google Colab CLI version warning</b>
+                <p id="settings-cli-version-notice-text"></p>
+                <ol class="cli-migration-steps" id="settings-cli-version-notice-steps" hidden></ol>
+                <div class="cli-migration-actions">
+                  <button class="button button-secondary btn-sm" id="settings-v1-confirm" type="button" hidden data-i18n="cliV1ConfirmBtn">I completed colab auth &amp; GCP setup</button>
+                  <button class="button button-danger btn-sm" id="settings-v1-disable" type="button" hidden data-i18n="cliV1DisableBtn">Disable 1.0.0 mode</button>
+                </div>
+              </div>
+            </div>
             <div class="settings-auth-code-wrap" id="settings-auth-code-wrap" hidden>
               <label class="field-label" for="settings-auth-code" data-i18n="authCodeLabel">AUTHORIZATION CODE FROM GOOGLE</label>
               <div class="search-row">
@@ -787,6 +825,46 @@
               </div>
             </div>
             <p class="auth-error-msg" id="settings-auth-error" hidden></p>
+            <div class="settings-public-api-section" id="settings-public-api-section">
+              <label class="settings-row settings-toggle-row" for="settings-use-public-api">
+                <span class="settings-row-text">
+                  <b data-i18n="publicApiToggleTitle">Provision via official Colab API</b>
+                  <small data-i18n="publicApiToggleHelp">Opt-in: allocate GPUs (A100 → L4 → T4 fallback) via colaboratory.googleapis.com instead of legacy /tun/m/assign. One request per tier, no retries.</small>
+                </span>
+                <span class="toggle-control">
+                  <span class="toggle-state" id="settings-use-public-api-state" data-i18n="stateOff">Off</span>
+                  <input id="settings-use-public-api" type="checkbox">
+                  <i class="toggle" aria-hidden="true"></i>
+                </span>
+              </label>
+              <div class="settings-row settings-sub-row settings-quota-row" id="settings-public-api-config">
+                <label for="settings-gcp-quota-project" class="settings-row-text">
+                  <b data-i18n="gcpQuotaProjectLabel">GCP quota project ID</b>
+                  <small data-i18n="gcpQuotaProjectHelp">Project where colaboratory.googleapis.com is enabled (sent as X-Goog-User-Project).</small>
+                </label>
+                <div class="settings-quota-input-wrap">
+                  <input id="settings-gcp-quota-project" class="settings-text-input" type="text" placeholder="my-gcp-project-id" autocomplete="off" spellcheck="false" maxlength="64">
+                  <button class="button button-secondary btn-sm" id="settings-gcp-quota-project-save" type="button" data-i18n="saveBtn">Save</button>
+                </div>
+              </div>
+              <p class="auth-error-msg" id="settings-gcp-quota-project-error" hidden></p>
+              <div class="notice notice-amber settings-inline-notice" id="settings-public-api-scope-warn" hidden>
+                <svg class="ico ico-sm" aria-hidden="true"><use href="#i-alert"/></svg>
+                <div>
+                  <b data-i18n="publicApiScopeWarnTitle">Missing colaboratory scope</b>
+                  <p data-i18n="publicApiScopeWarnText">Your current sign-in does not include the required colaboratory API scope. Sign out and sign in with Google again before starting a session.</p>
+                </div>
+              </div>
+              <div class="settings-guide-box" id="settings-public-api-guide">
+                <b data-i18n="publicApiGuideTitle">One-time setup (manual)</b>
+                <ol class="settings-guide-steps">
+                  <li data-i18n="publicApiStep1">Select or create a Google Cloud (GCP) project and enter its Project ID above.</li>
+                  <li><span data-i18n="publicApiStep2">Enable colaboratory.googleapis.com on that project in Cloud Console or by running:</span><code class="settings-guide-cmd" dir="ltr">gcloud services enable colaboratory.googleapis.com --project &lt;PROJECT_ID&gt;</code></li>
+                  <li data-i18n="publicApiStep3">Make sure your Colab sign-in includes the colaboratory scope (if needed, Sign out and Sign in with Google again).</li>
+                </ol>
+                <p class="settings-guide-note" data-i18n="publicApiGuideSafety">LocalColab never runs GCP setup or authentication silently and never captures codes or tokens in logs. Uses 1 request per tier with no retries; any capacity step-down is always shown explicitly.</p>
+              </div>
+            </div>
           </article>
 
           <article class="panel settings-card">
@@ -827,17 +905,19 @@
             <div class="settings-row">
               <div class="settings-row-text">
                 <b data-i18n="gpuOption">GPU</b>
-                <small data-i18n="gpuOptionHelp">Auto tries T4 then L4; pick T4 or L4 to lock one tier</small>
+                <small data-i18n="gpuOptionHelp">AUTO tries A100 → L4 → T4. Picking a single GPU tries it first and steps down on capacity failure only (A100 → L4 → T4, L4 → T4, T4 has no lower tier). One request per tier, no retries, never silent.</small>
               </div>
               <div class="settings-select-wrap">
                 <svg class="ico ico-sm" aria-hidden="true"><use href="#i-chip"/></svg>
                 <select id="settings-gpu-selection" class="settings-select" aria-label="Default GPU">
-                  <option value="AUTO">AUTO (T4 → L4)</option>
-                  <option value="T4">T4</option>
-                  <option value="L4">L4</option>
+                  <option value="AUTO" data-i18n="gpuOptAuto">AUTO (A100 → L4 → T4)</option>
+                  <option value="A100" data-i18n="gpuOptA100">A100 (→ L4 → T4)</option>
+                  <option value="L4" data-i18n="gpuOptL4">L4 (→ T4)</option>
+                  <option value="T4" data-i18n="gpuOptT4">T4 (no lower tier)</option>
                 </select>
               </div>
             </div>
+            <div class="gpu-fallback-hint settings-gpu-hint" id="settings-gpu-fallback-hint"></div>
             <div class="settings-row">
               <div class="settings-row-text">
                 <b data-i18n="contextOption">Context</b>
@@ -888,8 +968,8 @@
                 <small data-i18n="idleAutoStopToggleHelp">Uses the existing clean stop path and cancels on any new request</small>
               </span>
               <span class="toggle-control">
-                <span class="toggle-state" id="idle-auto-stop-state" data-i18n="stateOff">Off</span>
-                <input id="idle-auto-stop-enabled" type="checkbox">
+                <span class="toggle-state is-on" id="idle-auto-stop-state" data-i18n="stateOn">On</span>
+                <input id="idle-auto-stop-enabled" type="checkbox" checked>
                 <i class="toggle" aria-hidden="true"></i>
               </span>
             </label>
@@ -897,7 +977,7 @@
               <label for="idle-auto-stop-minutes" class="settings-row-text">
                 <b data-i18n="idleAutoStopMinutes">Idle timeout</b>
               </label>
-              <select id="idle-auto-stop-minutes" class="settings-select settings-select-compact" disabled>
+              <select id="idle-auto-stop-minutes" class="settings-select settings-select-compact">
                 <option value="15">15 min</option>
                 <option value="30" selected>30 min</option>
                 <option value="60">60 min</option>
@@ -921,7 +1001,7 @@
                 <svg class="ico ico-sm" aria-hidden="true"><use href="#i-box"/></svg>
                 <div>
                   <h2 data-i18n="settingsBuildTitle">Build</h2>
-                  <p class="settings-card-sub" data-i18n="llamaBuildsHelp">Optional: pre-download verified pinned builds for Colab T4 and L4 GPUs as an offline fallback.</p>
+                  <p class="settings-card-sub" data-i18n="llamaBuildsHelp">Optional: pre-download verified pinned builds (b13514) for Colab T4, L4, and A100 GPUs as an offline fallback.</p>
                 </div>
               </div>
               <span class="status-pill status-idle" id="cache-pill">Not cached</span>
@@ -951,6 +1031,18 @@
                   <button class="button button-secondary btn-sm" type="button" data-build-tier="L4" data-i18n="downloadBuild">Download</button>
                 </div>
               </div>
+              <div class="build-row settings-build-row" data-build-card="A100">
+                <div class="build-meta">
+                  <div class="build-title"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-terminal"/></svg><b>llama.cpp · GPU A100</b><code class="ltr-val">sm80</code></div>
+                  <small class="build-size ltr-val">—</small>
+                  <div class="progress-track build-progress" hidden><div class="progress-fill"></div></div>
+                  <p class="auth-error-msg build-error" hidden></p>
+                </div>
+                <div class="build-actions">
+                  <span class="status-pill status-idle build-pill">Not downloaded</span>
+                  <button class="button button-secondary btn-sm" type="button" data-build-tier="A100" data-i18n="downloadBuild">Download</button>
+                </div>
+              </div>
             </div>
             <label class="settings-row settings-toggle-row settings-drive-row" for="drive-upload">
               <span class="settings-row-text">
@@ -978,7 +1070,7 @@
               <div class="settings-about-brand">
                 <span class="settings-about-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#i-logo"/></svg></span>
                 <div>
-                  <div class="settings-about-title"><b class="ltr-val">LocalColab v2.2.0</b><span class="license-tag">MIT LICENSE</span></div>
+                  <div class="settings-about-title"><b class="ltr-val">LocalColab v2.3.0</b><span class="license-tag">MIT LICENSE</span></div>
                   <p data-i18n="aboutText">Independent project. Not affiliated with or endorsed by Google. Personal, interactive use only; not for selling or sharing access.</p>
                 </div>
               </div>
@@ -996,7 +1088,7 @@
         </div>
       </section>
 
-      <footer class="footer"><span>LocalColab <span>·</span> v2.2.0</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
+      <footer class="footer"><span>LocalColab <span>·</span> v2.3.0</span><span data-i18n="footerNote">Independent project · Personal use only</span></footer>
     </main>
   </div>
   <div class="unlock-overlay" id="admin-unlock" hidden role="dialog" aria-modal="true" aria-labelledby="unlock-title">
@@ -1011,6 +1103,6 @@
     </form>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="/assets/app.js?v=2.2.0" defer></script>
+  <script src="/assets/app.js?v=2.3.0" defer></script>
 </body>
 </html>

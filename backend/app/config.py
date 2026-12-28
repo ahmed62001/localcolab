@@ -22,10 +22,12 @@ class Settings:
     remote_api_host: str = "127.0.0.1"
     remote_api_port: int = 8000
     request_timeout_seconds: float = float(os.getenv("REQUEST_TIMEOUT_SECONDS", "600"))
-    max_request_bytes: int = int(os.getenv("MAX_REQUEST_BYTES", str(4 * 1024 * 1024)))
+    max_request_bytes: int = int(os.getenv("MAX_REQUEST_BYTES", str(20 * 1024 * 1024)))
+    max_image_bytes: int = int(os.getenv("MAX_IMAGE_BYTES", str(8 * 1024 * 1024)))
+    max_images_per_request: int = int(os.getenv("MAX_IMAGES_PER_REQUEST", "8"))
     idle_warning_minutes: int = int(os.getenv("IDLE_WARNING_MINUTES", "20"))
     cli_binary: str = os.getenv("COLAB_CLI_BINARY", "colab")
-    gpu_tier_attempts: str = os.getenv("LOCALCOLAB_GPU_TRIES", "T4,L4")
+    gpu_tier_attempts: str = os.getenv("LOCALCOLAB_GPU_TRIES", "A100,L4,T4")
 
     @property
     def state_file(self) -> Path:

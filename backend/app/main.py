@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.api.openai import playground_chat_completions, router as openai_router
 from app.colab.auth import AuthManager
 from app.colab.cli import ColabCLI
+from app.colab.public_api import ColabPublicAPIClient, validate_gcp_quota_project
 from app.config import ensure_directories, settings
 from app.core.events import EventBus
 from app.core.history import HistoryStore
@@ -27,7 +28,7 @@ from app.core.presets import apply_preset_settings
 from app.core.security import ValidationError, validate_gguf_file, validate_repo_id
 from app.core.state import StateStore
 from app.services.build_manager import BuildManager
-from app.services.huggingface import HuggingFaceError, HuggingFaceService, select_default_gguf
+from app.services.huggingface import HuggingFaceError, HuggingFaceService, build_repo_model_info, select_default_gguf
 from app.services.recommendations import get_recommendations_for_tier
 from app.services.session_manager import SessionError, SessionManager, _UNFINISHED_HISTORY_STATUSES
 from app.tunnel.ssh import SSHTunnel
@@ -48,7 +49,7 @@ MAX_AUTH_FAILURE_CLIENTS = 1024
 class StartRequest(BaseModel):
     repo_id: str = Field(min_length=3, max_length=194)
     filename: str = Field(min_length=5, max_length=512)
-    gpu_selection: str | None = Field(default=None, pattern="^(AUTO|T4|L4)$")
+    gpu_selection: str | None = Field(default=None, pattern="^(AUTO|A100|L4|T4)$")
     context_size: str | None = Field(default=None, pattern="^(AUTO|16k|32k|64k|128k|256k|500k)$")
     parallel_requests: str | None = Field(default=None, pattern="^(AUTO|1|2|4)$")
     usage_preset: str | None = Field(default=None, pattern="^(agent|chat|custom)$")
@@ -64,6 +65,11 @@ class SignoutRequest(BaseModel):
     force_signout: bool = False
 
 
+class CLIV1MigrationRequest(BaseModel):
+    enabled: bool
+    confirm_authenticated: bool = False
+
+
 class UnlockRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
 
@@ -72,13 +78,15 @@ class SettingsRequest(BaseModel):
     upload_build_to_drive: bool | None = None
     language: str | None = Field(default=None, pattern="^(en|ar)$")
     theme: str | None = Field(default=None, pattern="^(dark|light)$")
-    gpu_selection: str | None = Field(default=None, pattern="^(AUTO|T4|L4)$")
+    gpu_selection: str | None = Field(default=None, pattern="^(AUTO|A100|L4|T4)$")
     context_size: str | None = Field(default=None, pattern="^(AUTO|16k|32k|64k|128k|256k|500k)$")
     parallel_requests: str | None = Field(default=None, pattern="^(AUTO|1|2|4)$")
     usage_preset: str | None = Field(default=None, pattern="^(agent|chat|custom)$")
     prompt_caching: bool | None = None
     idle_auto_stop_enabled: bool | None = None
     idle_auto_stop_minutes: Literal[15, 30, 60] | None = None
+    use_colab_public_api: bool | None = None
+    gcp_quota_project: str | None = Field(default=None, max_length=64)
 
 
 class NotificationRequest(BaseModel):
@@ -314,7 +322,12 @@ async def lifespan(app: FastAPI):
     auth = AuthManager(cli, store, events)
     tunnel = SSHTunnel(cli, events)
     builds = BuildManager()
-    manager = SessionManager(cli, auth, tunnel, store, events, history=history, builds=builds)
+    hf = HuggingFaceService()
+    public_api = ColabPublicAPIClient()
+    manager = SessionManager(
+        cli, auth, tunnel, store, events,
+        history=history, builds=builds, hf=hf, public_api=public_api,
+    )
     persisted_status = store.get("session", "status")
     if persisted_status in {"running", "provisioning", "bootstrapping", "building", "downloading_model", "connecting_tunnel", "reconnecting"}:
         store.replace_session({
@@ -329,8 +342,9 @@ async def lifespan(app: FastAPI):
     app.state.auth = auth
     app.state.tunnel = tunnel
     app.state.manager = manager
-    app.state.hf = HuggingFaceService()
+    app.state.hf = hf
     app.state.builds = builds
+    app.state.public_api = public_api
     app.state.admin_token = admin_token
     app.state.require_ui_auth = os.getenv("LOCALCOLAB_REQUIRE_UI_AUTH", "").strip().lower() in {"1", "true", "yes"}
     app.state.admin_sessions = {}
@@ -341,7 +355,7 @@ async def lifespan(app: FastAPI):
         await auth.cancel()
 
 
-app = FastAPI(title="LocalColab", version="2.2.0", lifespan=lifespan)
+app = FastAPI(title="LocalColab", version="2.3.0", lifespan=lifespan)
 allowed_hosts = _parse_allowed_hosts()
 app.add_middleware(LocalAccessGuard, allowed_hosts=allowed_hosts)
 app.include_router(openai_router)
@@ -410,8 +424,9 @@ async def get_state(request: Request):
     legacy_cached = settings.build_cache.exists()
     legacy_bytes = settings.build_cache.stat().st_size if legacy_cached else 0
     cached_bytes = legacy_bytes or sum(int(item.get("size_bytes") or 0) for item in build_statuses if item.get("verified"))
+    auth_status = await request.app.state.auth.status()
     return {
-        "auth": await request.app.state.auth.status(),
+        "auth": auth_status,
         "session": session,
         "session_metrics": compute_session_metrics_summary(session),
         "settings": state["settings"],
@@ -430,6 +445,8 @@ async def get_state(request: Request):
                   "build_cache_bytes": cached_bytes},
         "builds": build_statuses,
         "cli_available": request.app.state.cli.available(),
+        "cli_version": auth_status.get("cli_version"),
+        "cli_supported_range": auth_status.get("cli_supported_range"),
         "ui_auth_required": _admin_auth_required(request.app),
     }
 
@@ -460,6 +477,17 @@ async def auth_code(payload: CodeRequest, request: Request):
 async def auth_cancel(request: Request):
     await request.app.state.auth.cancel()
     return {"cancelled": True}
+
+
+@app.post("/api/auth/cli-v1-migration", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
+async def auth_cli_v1_migration(payload: CLIV1MigrationRequest, request: Request):
+    try:
+        return await request.app.state.auth.set_v1_migration(
+            enabled=payload.enabled,
+            confirm_authenticated=payload.confirm_authenticated,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @app.post("/api/auth/signout", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
@@ -551,8 +579,8 @@ async def auth_signout(request: Request, payload: SignoutRequest | None = None):
 
 @app.get("/api/recommendations", dependencies=[Depends(require_admin)])
 async def get_recommendations(request: Request, gpu: str | None = None):
-    if gpu is not None and gpu.strip().upper() not in {"AUTO", "T4", "L4"}:
-        raise HTTPException(status_code=400, detail=f"Unsupported GPU tier: {gpu!r}. Expected 'AUTO', 'T4', or 'L4'.")
+    if gpu is not None and gpu.strip().upper() not in {"AUTO", "A100", "L4", "T4"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported GPU tier: {gpu!r}. Expected 'AUTO', 'A100', 'L4', or 'T4'.")
     session = request.app.state.store.get("session", default={}) or {}
     allocated_gpu = (
         session.get("gpu")
@@ -574,11 +602,15 @@ async def hf_search(q: str, request: Request):
 
 
 @app.get("/api/hf/models/{repo_id:path}/files", dependencies=[Depends(require_admin)])
-async def hf_files(repo_id: str, request: Request):
+async def hf_files(repo_id: str, request: Request, filename: str | None = None):
     try:
         cleaned = validate_repo_id(repo_id)
-        files = await request.app.state.hf.list_gguf_files(cleaned)
-        return {"repo_id": cleaned, "files": files, "recommended": select_default_gguf(files)}
+        selected_file = validate_gguf_file(filename) if filename is not None else None
+        hf = request.app.state.hf
+        if hasattr(hf, "inspect_repo_files"):
+            return await hf.inspect_repo_files(cleaned, selected_filename=selected_file)
+        raw_files = await hf.list_gguf_files(cleaned)
+        return build_repo_model_info(cleaned, raw_files, selected_filename=selected_file)
     except (ValidationError, HuggingFaceError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception:
@@ -639,6 +671,11 @@ async def playground_chat(request: Request):
 @app.patch("/api/settings", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
 async def update_settings(payload: SettingsRequest, request: Request):
     values = payload.model_dump(exclude_none=True)
+    if "gcp_quota_project" in values:
+        try:
+            values["gcp_quota_project"] = validate_gcp_quota_project(values["gcp_quota_project"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
     current = request.app.state.store.get("settings", default={}) or {}
     normalized = apply_preset_settings(current, values)
     request.app.state.store.update("settings", normalized)
@@ -674,8 +711,8 @@ async def list_builds(request: Request):
 @app.post("/api/builds/{tier}/download", dependencies=[Depends(require_admin), Depends(require_csrf_header)])
 async def download_build(tier: str, request: Request):
     norm_tier = tier.strip().upper()
-    if norm_tier not in ("T4", "L4"):
-        raise HTTPException(status_code=400, detail=f"Unsupported build tier: {tier!r}. Expected 'T4' or 'L4'.")
+    if norm_tier not in ("T4", "L4", "A100"):
+        raise HTTPException(status_code=400, detail=f"Unsupported build tier: {tier!r}. Expected 'T4', 'L4', or 'A100'.")
     builds = getattr(request.app.state, "builds", None)
     if builds is None:
         builds = BuildManager()
@@ -794,6 +831,8 @@ async def events_socket(websocket: WebSocket):
     queue = await websocket.app.state.events.subscribe()
     try:
         for event in list(websocket.app.state.events.history)[-40:]:
+            if event.get("type") == "metrics":
+                continue
             await websocket.send_json(event)
         while True:
             event = await queue.get()

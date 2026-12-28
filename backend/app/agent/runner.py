@@ -7,11 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from app.config import settings
+from app.core.security import validate_gguf_file
+from app.services.build_manager import PINNED_COMMIT
 
 _GIT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$")
 
-#: Pinned llama.cpp commit used when no ref is specified; see protocol.py PINNED_LLAMA_CPP_COMMIT.
-DEFAULT_LLAMA_CPP_REF = "1579b02545274244eb159d204218d8dfab37baf0"
+#: Pinned llama.cpp commit used when no ref is specified; kept in sync with build_manager.PINNED_COMMIT.
+DEFAULT_LLAMA_CPP_REF = PINNED_COMMIT
 
 
 class AgentScriptBuilder:
@@ -28,11 +30,22 @@ class AgentScriptBuilder:
         use_cached_fallback: bool = False,
         prompt_caching: bool = True,
         usage_preset: str = "agent",
+        mmproj_filename: str | None = None,
+        mmproj_size_bytes: int | None = None,
     ) -> Path:
         template = Path(__file__).with_name("bootstrap_template.py").read_text("utf-8")
         llama_cpp_ref = os.getenv("LOCALCOLAB_LLAMA_CPP_REF", "").strip() or DEFAULT_LLAMA_CPP_REF
         if llama_cpp_ref and (not _GIT_REF_RE.fullmatch(llama_cpp_ref) or ".." in llama_cpp_ref):
             raise ValueError("Invalid LOCALCOLAB_LLAMA_CPP_REF value.")
+        cleaned_mmproj = ""
+        cleaned_mmproj_size = 0
+        if mmproj_filename:
+            validated_mmproj = validate_gguf_file(mmproj_filename)
+            if validated_mmproj == "__auto__":
+                raise ValueError("mmproj_filename cannot be '__auto__'.")
+            cleaned_mmproj = validated_mmproj
+            if isinstance(mmproj_size_bytes, (int, float)) and not isinstance(mmproj_size_bytes, bool) and mmproj_size_bytes > 0:
+                cleaned_mmproj_size = int(mmproj_size_bytes)
         pinned_payload = None
         if pinned_release is not None:
             pinned_payload = {
@@ -44,6 +57,8 @@ class AgentScriptBuilder:
         config = {
             "repo_id": repo_id,
             "filename": filename,
+            "mmproj_filename": cleaned_mmproj,
+            "mmproj_size_bytes": cleaned_mmproj_size,
             "cached_archive": "/content/llama-build-cache.tar.gz" if cached_archive_sha256 else "",
             "cached_archive_sha256": cached_archive_sha256,
             "cached_arch": cached_arch,

@@ -31,17 +31,17 @@ def test_gpu_fallback_uses_first_available_option(tmp_path):
     async def run():
         store = StateStore(tmp_path / "state.json")
         events = EventBus()
-        # Default tries are T4,L4 only; G4 requires explicit enable.
-        # FakeCLI codes: T4 unavailable(1), L4 success(0).
+        # Default AUTO chain is A100 -> L4 -> T4 (G4/H100 require explicit enable).
+        # FakeCLI codes: A100 unavailable(1), L4 success(0).
         cli = FakeCLI([1, 0])
         manager = SessionManager(cli, FakeAuth(), FakeTunnel(), store, events)
         name, gpu = await manager._create_gpu_session()
         assert name.startswith("localcolab-")
-        # By default only T4/L4 are attempted; G4 requires explicit enable.
-        assert gpu in ("T4", "L4"), f"Expected T4 or L4, got {gpu}"
+        assert gpu == "L4", f"Expected L4 after A100 capacity refusal, got {gpu}"
         assert store.get("session", "session_name") == name
-        # Two CLI calls: T4 (unavailable, code 1), then L4 (success, code 0)
-        assert len(cli.calls) == 2, f"Expected 2 CLI calls (T4 then L4), got {len(cli.calls)}"
+        assert store.get("session", "gpu_downgraded") is True
+        # Two CLI calls: A100 (unavailable, code 1), then L4 (success, code 0)
+        assert len(cli.calls) == 2, f"Expected 2 CLI calls (A100 then L4), got {len(cli.calls)}"
     asyncio.run(run())
 
 

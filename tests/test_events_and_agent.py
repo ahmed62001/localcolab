@@ -71,15 +71,16 @@ def test_agent_runtime_reduces_concurrency_before_context(tmp_path, monkeypatch)
         handle.truncate(8 * 1024 ** 3)
     parallel_large, context_large, _ = namespace["choose_runtime"](large_model, 16, 15)
 
-    # Dynamic AUTO sizing under default Agent preset (2-slot cap, non-GGUF fixtures use conservative q8_0 fallback):
+    # Dynamic AUTO sizing under default Agent preset (2-slot cap, 131072 per-slot floor, up to 4096 headroom;
+    # non-GGUF fixtures use conservative q8_0 fallback):
     # - 2 GB (17 KB/tok) on 16 GB -> 262144 total, 2 slots x 131072
-    # - 4 GB (68 KB/tok) on 16 GB -> 131072 total, 2 slots x 65536
-    # - 8 GB (102 KB/tok) on 16 GB -> 65536 total, 1 slot x 65536
+    # - 4 GB (68 KB/tok) on 16 GB -> 131072 base + 4096 headroom = 135168 total, 1 slot x 135168
+    # - 8 GB (102 KB/tok) on 16 GB -> 65536 base + 1024 headroom = 66560 total, 1 slot x 66560
     assert parallel_small == 2 and context_small == 262144
-    assert parallel_medium == 2 and context_medium == 131072
-    assert parallel_large == 1 and context_large == 65536
-    assert context_small // parallel_small >= 65536
-    assert context_medium // parallel_medium >= 65536
+    assert parallel_medium == 1 and context_medium == 135168
+    assert parallel_large == 1 and context_large == 66560
+    assert context_small // parallel_small >= 131072
+    assert context_medium // parallel_medium >= 131072
     assert context_large // parallel_large >= 65536
 
     # On 24 GB VRAM with a small model, Agent AUTO caps at 2 slots (131072/slot).

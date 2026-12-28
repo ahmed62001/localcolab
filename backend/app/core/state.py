@@ -18,15 +18,21 @@ def utc_now() -> str:
 
 _DEFAULT: dict[str, Any] = {
     "api_key": None,
-    "auth": {"authenticated": False, "status": "signed_out", "email": None},
+    "auth": {"authenticated": False, "status": "signed_out", "email": None, "cli_auth_major": None},
     "session": {
         "status": "idle", "session_name": None, "gpu": None, "repo_id": None,
-        "filename": None, "started_at": None, "last_activity": None,
+        "gpu_requested": None, "gpu_chain": [], "gpu_attempts": [],
+        "gpu_downgraded": False, "gpu_fallback_summary": None,
+        "provision_mode": None, "public_api_runtime_name": None,
+        "filename": None, "model_size_bytes": None,
+        "vision": False, "mmproj_filename": None, "mmproj_size_bytes": None,
+        "started_at": None, "last_activity": None,
         "error": None, "progress": 0, "step_progress": {"provision": 0, "build": 0, "model": 0, "tunnel": 0},
         "message": "Ready", "idle_warning": False,
         "idle_auto_stop_deadline": None, "idle_auto_stop_countdown_seconds": None,
         "gpu_name": None, "vram_total_gb": None, "vram_free_gb": None,
         "context": None, "parallel": None, "per_slot_context": None, "sizing_summary": None,
+        "native_context": None, "native_context_capped": False,
         "cache_key": None,
         "last_prompt_tokens": 0, "last_cached_tokens": 0,
         "last_completion_tokens": 0, "last_prefill_ms": 0.0,
@@ -44,8 +50,11 @@ _DEFAULT: dict[str, Any] = {
         "parallel_requests": "AUTO",
         "usage_preset": "agent",
         "prompt_caching": True,
-        "idle_auto_stop_enabled": False,
+        "idle_auto_stop_enabled": True,
         "idle_auto_stop_minutes": 30,
+        "cli_v1_migration_enabled": False,
+        "use_colab_public_api": False,
+        "gcp_quota_project": "",
     },
 }
 

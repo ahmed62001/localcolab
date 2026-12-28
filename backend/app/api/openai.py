@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import binascii
+import base64
 import json
+import re
 import time
 from typing import AsyncIterator
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.config import settings
-from app.core.security import verify_api_key
+from app.core.security import redact, verify_api_key
 
 #: Maximum number of concurrent /v1 requests allowed.
 V1_MAX_CONCURRENT = 12
@@ -18,6 +22,135 @@ V1_MAX_CONCURRENT = 12
 V1_MAX_QUEUE = 24
 #: Admission rate per second (rough token bucket).
 V1_ADMISSION_RATE = 4.0
+
+#: Default image validation limits (overridable via Settings).
+DEFAULT_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+DEFAULT_MAX_IMAGES_PER_REQUEST = 8
+ALLOWED_IMAGE_MIME_TYPES = frozenset({
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+    "image/gif",
+})
+_DATA_IMAGE_URI_RE = re.compile(
+    r"^data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$",
+    re.IGNORECASE,
+)
+
+
+def _image_limits() -> tuple[int, int]:
+    max_img = int(getattr(settings, "max_image_bytes", DEFAULT_MAX_IMAGE_BYTES))
+    max_cnt = int(getattr(settings, "max_images_per_request", DEFAULT_MAX_IMAGES_PER_REQUEST))
+    return max_img, max_cnt
+
+
+def _validate_image_url_value(url: str, *, max_image_bytes: int) -> None:
+    """Validate an OpenAI image_url.url string (data URI or https URL) without logging its content."""
+    candidate = (url or "").strip()
+    if not candidate:
+        raise HTTPException(status_code=400, detail="image_url 'url' must be a non-empty string.")
+    if candidate.lower().startswith("data:"):
+        match = _DATA_IMAGE_URI_RE.fullmatch(candidate)
+        if not match:
+            raise HTTPException(
+                status_code=400,
+                detail="Only base64-encoded image data URIs (PNG, JPEG, WebP, GIF) and https:// image URLs are supported.",
+            )
+        mime = match.group(1).lower()
+        if mime not in ALLOWED_IMAGE_MIME_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported image MIME type '{mime}'. Supported types: PNG, JPEG, WebP, GIF.",
+            )
+        b64_compact = re.sub(r"\s+", "", match.group(2))
+        if not b64_compact:
+            raise HTTPException(status_code=400, detail="Image data URI is empty or invalid.")
+        padding = 2 if b64_compact.endswith("==") else (1 if b64_compact.endswith("=") else 0)
+        estimated_bytes = max(0, (len(b64_compact) * 3) // 4 - padding)
+        if estimated_bytes > max_image_bytes:
+            limit_mb = max_image_bytes / (1024 * 1024)
+            got_mb = estimated_bytes / (1024 * 1024)
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image exceeds the maximum allowed size of {limit_mb:g} MB ({got_mb:.1f} MB received).",
+            )
+        try:
+            decoded = base64.b64decode(b64_compact, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Image data URI contains invalid base64 data.") from None
+        if not decoded:
+            raise HTTPException(status_code=400, detail="Image data URI is empty or invalid.")
+        if len(decoded) > max_image_bytes:
+            limit_mb = max_image_bytes / (1024 * 1024)
+            got_mb = len(decoded) / (1024 * 1024)
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image exceeds the maximum allowed size of {limit_mb:g} MB ({got_mb:.1f} MB received).",
+            )
+        return
+
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid image_url value.") from None
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise HTTPException(
+            status_code=400,
+            detail="Only base64-encoded image data URIs (PNG, JPEG, WebP, GIF) and https:// image URLs are supported.",
+        )
+
+
+def _count_and_validate_image_parts(payload: dict) -> int:
+    """Validate all OpenAI image_url content parts in payload['messages'] without mutating payload."""
+    messages = payload.get("messages")
+    if not isinstance(messages, list):
+        return 0
+    max_image_bytes, max_images = _image_limits()
+    image_count = 0
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") != "image_url":
+                continue
+            image_count += 1
+            if image_count > max_images:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Too many images in request ({image_count}); maximum allowed is {max_images}.",
+                )
+            image_url = part.get("image_url")
+            if not isinstance(image_url, dict) or not isinstance(image_url.get("url"), str):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Each image_url content part must be an object with a non-empty 'url' string.",
+                )
+            _validate_image_url_value(image_url["url"], max_image_bytes=max_image_bytes)
+    return image_count
+
+
+def _enforce_vision_capability(request: Request, payload: dict) -> None:
+    """Validate image_url parts and reject image requests when the active session is text-only."""
+    image_count = _count_and_validate_image_parts(payload)
+    if image_count <= 0:
+        return
+    status = request.app.state.store.get("session", "status")
+    is_vision = bool(request.app.state.store.get("session", "vision", default=False))
+    if status == "running" and not is_vision:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "The active model does not support images (text-only session). Start a vision model to send image_url content.",
+                "type": "invalid_request_error",
+                "code": "vision_not_supported",
+            },
+        )
 
 async def require_api_key(request: Request) -> None:
     expected = request.app.state.store.get("api_key", default="")
@@ -97,8 +230,85 @@ def _release_v1_slot() -> None:
             pass
 
 
+_CONTEXT_OVERFLOW_MSG_RE = re.compile(
+    r"exceed(?:s|ed)?\s+(?:the\s+)?(?:available\s+)?context\s+(?:size|length|window)|"
+    r"context[_\s-]?length[_\s-]?exceeded|"
+    r"maximum\s+context\s+length|"
+    r"prompt\s+(?:is\s+)?too\s+long|"
+    r"input\s+(?:is\s+)?too\s+long.*(?:context|token)",
+    re.IGNORECASE,
+)
+_LLAMA_CTX_COUNTS_RE = re.compile(
+    r"request\s*\((\d+)\s+tokens?\)\s+exceeds\s+(?:the\s+)?available\s+context\s+size\s*\((\d+)\s+tokens?\)",
+    re.IGNORECASE,
+)
+_CONTEXT_OVERFLOW_MARKERS = frozenset({"exceed_context_size_error", "context_length_exceeded"})
+
+
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        n = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def _normalize_context_overflow_error(status_code: int, err: dict, msg: str) -> tuple[dict, str]:
+    """Normalize llama.cpp / upstream context-overflow errors to OpenAI context_length_exceeded."""
+    if status_code not in (400, 413):
+        return err, msg
+    raw_type = str(err.get("type") or "").strip().lower()
+    raw_code = str(err.get("code") or "").strip().lower()
+    is_overflow = (
+        raw_type in _CONTEXT_OVERFLOW_MARKERS
+        or raw_code in _CONTEXT_OVERFLOW_MARKERS
+        or bool(_CONTEXT_OVERFLOW_MSG_RE.search(msg or ""))
+    )
+    if not is_overflow:
+        return err, msg
+
+    n_prompt_tokens = _positive_int(err.get("n_prompt_tokens"))
+    n_ctx = _positive_int(err.get("n_ctx"))
+    if n_prompt_tokens is None or n_ctx is None:
+        match = _LLAMA_CTX_COUNTS_RE.search(msg or "")
+        if match:
+            if n_prompt_tokens is None:
+                n_prompt_tokens = _positive_int(match.group(1))
+            if n_ctx is None:
+                n_ctx = _positive_int(match.group(2))
+
+    if "maximum context length" in (msg or "").lower():
+        clean_msg = msg
+    elif n_prompt_tokens is not None and n_ctx is not None:
+        clean_msg = (
+            f"This model's maximum context length is {n_ctx} tokens. "
+            f"However, your request resulted in {n_prompt_tokens} tokens ({msg}). "
+            "Please reduce or compact the conversation length and retry."
+        )
+    else:
+        clean_msg = (
+            f"This model's maximum context length was exceeded ({msg}). "
+            "Please reduce or compact the conversation length and retry."
+        )
+
+    normalized = dict(err)
+    if err.get("type") and raw_type != "invalid_request_error":
+        normalized.setdefault("upstream_type", err["type"])
+    normalized["message"] = clean_msg
+    normalized["type"] = "invalid_request_error"
+    normalized["param"] = "messages"
+    normalized["code"] = "context_length_exceeded"
+    if n_prompt_tokens is not None:
+        normalized["n_prompt_tokens"] = n_prompt_tokens
+    if n_ctx is not None:
+        normalized["n_ctx"] = n_ctx
+    return normalized, clean_msg
+
+
 def _parse_upstream_error(status_code: int, raw_body: bytes) -> tuple[dict, str]:
-    """Extract the real upstream error payload and human-readable message."""
+    """Extract the real upstream error payload and normalize context-overflow 400s."""
     text = raw_body.decode("utf-8", errors="replace").strip()
     try:
         parsed = json.loads(text) if text else None
@@ -114,30 +324,52 @@ def _parse_upstream_error(status_code: int, raw_body: bytes) -> tuple[dict, str]
             normalized_err["message"] = msg
             normalized_err.setdefault("type", "upstream_error")
             normalized_err.setdefault("code", status_code)
+            normalized_err, msg = _normalize_context_overflow_error(status_code, normalized_err, msg)
             payload["error"] = normalized_err
             return payload, msg
         if isinstance(err, str) and err.strip():
             msg = err.strip()
-            return {"error": {"message": msg, "type": "upstream_error", "code": status_code}}, msg
+            normalized_err, msg = _normalize_context_overflow_error(
+                status_code,
+                {"message": msg, "type": "upstream_error", "code": status_code},
+                msg,
+            )
+            return {"error": normalized_err}, msg
         detail = parsed.get("detail")
         if isinstance(detail, str) and detail.strip():
             msg = detail.strip()
-            return {"error": {"message": msg, "type": "upstream_error", "code": status_code}}, msg
+            normalized_err, msg = _normalize_context_overflow_error(
+                status_code,
+                {"message": msg, "type": "upstream_error", "code": status_code},
+                msg,
+            )
+            return {"error": normalized_err}, msg
         if isinstance(detail, dict) and detail.get("message"):
             msg = str(detail["message"]).strip()
-            return {"error": {"message": msg, "type": "upstream_error", "code": status_code}}, msg
+            base_err = dict(detail)
+            base_err["message"] = msg
+            base_err.setdefault("type", "upstream_error")
+            base_err.setdefault("code", status_code)
+            normalized_err, msg = _normalize_context_overflow_error(status_code, base_err, msg)
+            return {"error": normalized_err}, msg
 
     msg = text[:500] if text else f"Upstream model server returned HTTP {status_code}."
-    return {"error": {"message": msg, "type": "upstream_error", "code": status_code}}, msg
+    normalized_err, msg = _normalize_context_overflow_error(
+        status_code,
+        {"message": msg, "type": "upstream_error", "code": status_code},
+        msg,
+    )
+    return {"error": normalized_err}, msg
 
 
 async def _log_upstream_error(request: Request, status_code: int, message: str) -> None:
     events = getattr(request.app.state, "events", None)
     if events is not None:
+        safe_msg = redact(message or "")[:400]
         await events.publish({
             "type": "log",
             "level": "error",
-            "message": f"Model server error (HTTP {status_code}): {message[:400]}",
+            "message": f"Model server error (HTTP {status_code}): {safe_msg}",
         })
 
 
@@ -242,6 +474,38 @@ def _format_request_metrics_log(metrics: dict) -> str:
     return "Request: " + ", ".join(parts) if parts else "Request completed."
 
 
+async def _publish_metrics_snapshot(
+    request: Request,
+    *,
+    extra: dict | None = None,
+    live: bool = False,
+) -> None:
+    events = getattr(request.app.state, "events", None)
+    if events is None:
+        return
+    s = request.app.state.store.get("session") or {}
+    payload = {
+        "type": "metrics",
+        "live": live,
+        "request_count": int(s.get("request_count") or 0),
+        "token_count": int(s.get("token_count") or 0),
+        "generation_speed": round(max(0.0, float(s.get("generation_speed") or 0.0)), 2),
+        "total_prompt_tokens": int(s.get("total_prompt_tokens") or 0),
+        "total_completion_tokens": int(s.get("total_completion_tokens") or 0),
+        "total_cached_tokens": int(s.get("total_cached_tokens") or 0),
+        "last_prompt_tokens": int(s.get("last_prompt_tokens") or 0),
+        "last_cached_tokens": int(s.get("last_cached_tokens") or 0),
+        "last_completion_tokens": int(s.get("last_completion_tokens") or 0),
+        "last_prefill_ms": round(max(0.0, float(s.get("last_prefill_ms") or 0.0)), 1),
+        "last_cache_reported": bool(s.get("last_cache_reported")),
+        "last_metrics_source": s.get("last_metrics_source"),
+        "last_activity": s.get("last_activity"),
+    }
+    if extra:
+        payload.update(extra)
+    await events.publish(payload)
+
+
 async def _record_request_metrics(request: Request, metrics: dict) -> None:
     await asyncio.to_thread(
         request.app.state.store.increment_metrics,
@@ -261,8 +525,9 @@ async def _record_request_metrics(request: Request, metrics: dict) -> None:
             "level": "info",
             "message": _format_request_metrics_log(metrics),
         })
-        await events.publish({
-            "type": "metrics",
+    await _publish_metrics_snapshot(
+        request,
+        extra={
             "prompt_tokens": metrics.get("prompt_tokens"),
             "cached_tokens": metrics.get("cached_tokens"),
             "completion_tokens": metrics.get("completion_tokens"),
@@ -271,7 +536,9 @@ async def _record_request_metrics(request: Request, metrics: dict) -> None:
             "cache_reported": metrics.get("cache_reported"),
             "metrics_source": metrics.get("speed_source"),
             "generation_speed": round(max(0.0, float(metrics.get("speed") or 0.0)), 2),
-        })
+        },
+        live=False,
+    )
 
 
 async def _upstream(request: Request) -> httpx.AsyncClient:
@@ -318,6 +585,7 @@ async def models(request: Request):
 
 async def forward_chat_completion_payload(request: Request, payload: dict) -> JSONResponse | StreamingResponse:
     """Forward a validated chat completion JSON payload through the active Colab tunnel gateway."""
+    _enforce_vision_capability(request, payload)
     streaming = bool(payload.get("stream"))
     prompt_caching = bool(request.app.state.store.get("settings", "prompt_caching", default=True))
     upstream_body = _prepare_upstream_payload(payload, streaming, cache_prompt=prompt_caching)
@@ -332,6 +600,8 @@ async def forward_chat_completion_payload(request: Request, payload: dict) -> JS
             client = await _upstream(request)
             had_countdown = bool(request.app.state.store.get("session", "idle_auto_stop_deadline"))
             await asyncio.to_thread(request.app.state.store.increment_metrics, requests=1)
+            base_tokens = int(request.app.state.store.get("session", "token_count", default=0) or 0)
+            await _publish_metrics_snapshot(request, live=True)
             if had_countdown:
                 events = getattr(request.app.state, "events", None)
                 if events is not None:
@@ -377,6 +647,9 @@ async def forward_chat_completion_payload(request: Request, payload: dict) -> JS
             sse_buf = b""
             captured_usage: dict | None = None
             captured_timings: dict | None = None
+            streamed_tokens = 0
+            first_token_ts: float | None = None
+            last_live_push = 0.0
             try:
                 async for chunk in active_response.aiter_bytes():
                     if await request.is_disconnected():
@@ -397,6 +670,28 @@ async def forward_chat_completion_payload(request: Request, payload: dict) -> JS
                                             captured_usage = parsed["usage"]
                                         if isinstance(parsed.get("timings"), dict):
                                             captured_timings = parsed["timings"]
+                                        choices = parsed.get("choices")
+                                        if isinstance(choices, list) and choices:
+                                            first_choice = choices[0]
+                                            delta = first_choice.get("delta") if isinstance(first_choice, dict) else None
+                                            if isinstance(delta, dict) and (delta.get("content") or delta.get("reasoning_content")):
+                                                streamed_tokens += 1
+                                                now = time.monotonic()
+                                                if first_token_ts is None:
+                                                    first_token_ts = now
+                                                if streamed_tokens == 1 or now - last_live_push >= 0.4:
+                                                    last_live_push = now
+                                                    await _publish_metrics_snapshot(
+                                                        request,
+                                                        live=True,
+                                                        extra={
+                                                            "token_count": base_tokens + streamed_tokens,
+                                                            "generation_speed": round(
+                                                                streamed_tokens / max(now - first_token_ts, 0.05),
+                                                                2,
+                                                            ),
+                                                        },
+                                                    )
                                 except (ValueError, TypeError):
                                     pass
                     yield chunk
@@ -427,6 +722,7 @@ async def forward_chat_completion_payload(request: Request, payload: dict) -> JS
                     else:
                         tokens = max(0, output_chars // 16)
                         await asyncio.to_thread(request.app.state.store.increment_metrics, tokens=tokens, speed=tokens / elapsed)
+                        await _publish_metrics_snapshot(request, live=False)
 
         return StreamingResponse(iterator(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -435,6 +731,7 @@ async def forward_chat_completion_payload(request: Request, payload: dict) -> JS
         client = await _upstream(request)
         had_countdown = bool(request.app.state.store.get("session", "idle_auto_stop_deadline"))
         await asyncio.to_thread(request.app.state.store.increment_metrics, requests=1)
+        await _publish_metrics_snapshot(request, live=True)
         if had_countdown:
             events = getattr(request.app.state, "events", None)
             if events is not None:
@@ -470,17 +767,19 @@ async def forward_chat_completion_payload(request: Request, payload: dict) -> JS
 
 
 def _validate_playground_payload(request: Request, payload: dict) -> dict:
-    """Strictly validate Playground chat input (text-only messages, bounded params, no attachments)."""
+    """Validate Playground chat input (text or OpenAI image_url content parts, bounded params)."""
     for forbidden in ("images", "attachments", "files"):
         if forbidden in payload:
-            raise HTTPException(status_code=400, detail="Image and file attachments are not supported in Playground.")
+            raise HTTPException(status_code=400, detail="Use OpenAI-style image_url content parts inside messages instead of top-level attachment fields.")
 
     raw_messages = payload.get("messages")
     if not isinstance(raw_messages, list) or not (1 <= len(raw_messages) <= 200):
         raise HTTPException(status_code=400, detail="Messages must be a list containing between 1 and 200 entries.")
 
-    clean_messages: list[dict[str, str]] = []
+    clean_messages: list[dict] = []
     allowed_roles = {"system", "user", "assistant"}
+    max_image_bytes, max_images = _image_limits()
+    total_images = 0
     for item in raw_messages:
         if not isinstance(item, dict):
             raise HTTPException(status_code=400, detail="Each message must be an object with role and content.")
@@ -488,12 +787,53 @@ def _validate_playground_payload(request: Request, payload: dict) -> dict:
         content = item.get("content")
         if role not in allowed_roles:
             raise HTTPException(status_code=400, detail="Message role must be system, user, or assistant.")
-        if not isinstance(content, str):
-            raise HTTPException(status_code=400, detail="Message content must be plain text.")
-        clean_messages.append({"role": role, "content": content})
+        if isinstance(content, str):
+            clean_messages.append({"role": role, "content": content})
+        elif isinstance(content, list):
+            if role != "user":
+                raise HTTPException(status_code=400, detail="Multipart content with images is only supported for user messages.")
+            clean_parts: list[dict] = []
+            for part in content:
+                if not isinstance(part, dict):
+                    raise HTTPException(status_code=400, detail="Each content part must be an object.")
+                ptype = part.get("type")
+                if ptype == "text":
+                    txt = part.get("text")
+                    if not isinstance(txt, str):
+                        raise HTTPException(status_code=400, detail="Text content part must contain a string 'text' field.")
+                    clean_parts.append({"type": "text", "text": txt})
+                elif ptype == "image_url":
+                    total_images += 1
+                    if total_images > max_images:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Too many images in request ({total_images}); maximum allowed is {max_images}.",
+                        )
+                    img_obj = part.get("image_url")
+                    if not isinstance(img_obj, dict) or not isinstance(img_obj.get("url"), str):
+                        raise HTTPException(
+                            status_code=400,
+                            detail="Each image_url content part must be an object with a non-empty 'url' string.",
+                        )
+                    _validate_image_url_value(img_obj["url"], max_image_bytes=max_image_bytes)
+                    clean_parts.append({"type": "image_url", "image_url": dict(img_obj)})
+                else:
+                    raise HTTPException(status_code=400, detail="Only 'text' and 'image_url' content parts are supported.")
+            if not clean_parts:
+                raise HTTPException(status_code=400, detail="Message content list cannot be empty.")
+            clean_messages.append({"role": role, "content": clean_parts})
+        else:
+            raise HTTPException(status_code=400, detail="Message content must be plain text or a list of content parts.")
 
-    if not clean_messages[-1]["content"].strip():
-        raise HTTPException(status_code=400, detail="The last message cannot be empty.")
+    last_content = clean_messages[-1]["content"]
+    if isinstance(last_content, str):
+        if not last_content.strip():
+            raise HTTPException(status_code=400, detail="The last message cannot be empty.")
+    else:
+        has_text = any(p.get("type") == "text" and p.get("text", "").strip() for p in last_content)
+        has_image = any(p.get("type") == "image_url" for p in last_content)
+        if not (has_text or has_image):
+            raise HTTPException(status_code=400, detail="The last message cannot be empty.")
 
     repo_id = str(request.app.state.store.get("session", "repo_id") or "").strip()
     default_model = repo_id.split("/")[-1] if repo_id else "local-model"

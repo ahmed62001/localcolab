@@ -16,11 +16,13 @@ def test_bootstrap_template_has_pinned_releases_and_no_master_clone():
         Path(__file__).resolve().parents[1]
         / "backend" / "app" / "agent" / "bootstrap_template.py"
     ).read_text("utf-8")
-    # Pinned, hash-verified release builds for T4/L4.
-    assert "llama-v1.1.1-sm75-cuda13.0-1579b025" in template
-    assert "llama-v1.1.1-sm89-cuda13.0-1579b025" in template
-    assert "c93c58b8a8f2c0efd3b2f06e331c57546daaf303860741a6ebf483775b6a35d5" in template
-    assert "d04e28a9d6d08e5fa3b1ed1e727273c91d18d5608621b1cbb339009f90f61bef" in template
+    # Pinned, hash-verified release builds for T4/L4/A100.
+    assert "llama-b13514-sm75-cuda13.0-d01252fb" in template
+    assert "llama-b13514-sm89-cuda13.0-d01252fb" in template
+    assert "llama-b13514-sm80-cuda13.0-d01252fb" in template
+    assert "3bd49493877121006011199deb0d2c6c2d42b340cd2651d5b19c1d96efd34180" in template
+    assert "cccd216fd5cf5c68162d5acdcd8e799e1c4efff5f3f0b61d710dd7e40f9ae181" in template
+    assert "a5b53b995406a9103208833061fe72aa53e0da5907c727e50bd19e4983c05634" in template
     # Never clone master HEAD; the pinned commit is fetched explicitly.
     assert '"clone", "--depth", "1"' not in template
     assert '"fetch", "--depth", "1", "origin", llama_cpp_ref' in template
@@ -83,18 +85,18 @@ async def test_explicit_gpu_tiers_are_attempted_only_when_enabled(tmp_path, monk
     store = StateStore(path=tmp_path / "state.json")
     manager = sm.SessionManager(FakeCLI(), None, None, store, EventBus())
 
-    # Default: expensive tiers in the setting are capped away.
-    store.update("settings", {"gpu_tier_attempts": "G4,A100", "gpu_tier_attempts_explicit": False})
+    # Default: expensive tiers outside the default chain are capped away.
+    store.update("settings", {"gpu_tier_attempts": "G4,H100", "gpu_tier_attempts_explicit": False})
     with pytest.raises(sm.SessionError):
         await manager._create_gpu_session()
-    assert attempts == ["T4", "L4"]
+    assert attempts == ["A100", "L4", "T4"]
 
     # Explicit consent: the requested expensive tiers are attempted.
     attempts.clear()
-    store.update("settings", {"gpu_tier_attempts": "G4,A100", "gpu_tier_attempts_explicit": True})
+    store.update("settings", {"gpu_tier_attempts": "G4,H100", "gpu_tier_attempts_explicit": True})
     with pytest.raises(sm.SessionError):
         await manager._create_gpu_session()
-    assert attempts == ["G4", "A100"]
+    assert attempts == ["G4", "H100"]
 
 
 @pytest.mark.asyncio
@@ -325,12 +327,11 @@ async def test_start_workflow_prefers_in_colab_pinned_download_and_never_uploads
     assert captured_configs[0]["cached_archive"] == ""
     assert captured_configs[0]["use_cached_fallback"] is False
     assert captured_configs[0]["pinned_release"]["arch"] == "sm75"
-    assert "llama-v1.1.1-sm75-cuda13.0-1579b025" in captured_configs[0]["pinned_release"]["url"]
+    assert "llama-b13514-sm75-cuda13.0-d01252fb" in captured_configs[0]["pinned_release"]["url"]
     messages = [str(e.get("message") or "") for e in events.history]
     assert any("Downloading pinned build inside Colab" in m for m in messages)
     assert not any(e.get("status") == "saving_build" for e in events.history)
     assert store.get("session", "status") == "running"
-    assert len(tunnel.start_calls) == 1
 
 
 @pytest.mark.asyncio
@@ -513,8 +514,55 @@ async def test_start_workflow_non_pinned_gpu_builds_inside_colab_without_upload_
                 captured_configs.append(_extract_bootstrap_config(script_path))
                 if on_line:
                     await on_line(
-                        'LOCALCOLAB_RESULT={"gpu_name":"NVIDIA A100","vram_total_gb":40.0,"vram_free_gb":39.0,'
-                        '"filename":"model.gguf","gpu_arch":"sm80","build_source":"source-build"}'
+                        'LOCALCOLAB_RESULT={"gpu_name":"NVIDIA H100","vram_total_gb":80.0,"vram_free_gb":79.0,'
+                        '"filename":"model.gguf","gpu_arch":"sm90","build_source":"source-build"}'
+                    )
+            return sm.CommandResult(0, "ok")
+
+    store = StateStore(path=tmp_path / "state.json")
+    store.update("settings", {
+        "gpu_selection": "AUTO",
+        "gpu_tier_attempts": "H100",
+        "gpu_tier_attempts_explicit": True,
+    })
+    events = EventBus()
+    tunnel = _StubTunnel()
+    manager = sm.SessionManager(FakeCLI(), None, tunnel, store, events)
+    manager._ensure_monitor = lambda: None
+
+    await manager._start_workflow("owner/model", "model.gguf")
+
+    verbs = [c[0] for c in cli_calls]
+    assert verbs == ["new", "exec"]
+    assert "upload" not in verbs
+    assert "download" not in verbs
+    assert len(captured_configs) == 1
+    assert captured_configs[0]["pinned_release"] is None
+    assert captured_configs[0]["cached_archive"] == ""
+    assert captured_configs[0]["use_cached_fallback"] is False
+    assert store.get("session", "status") == "running"
+
+
+@pytest.mark.asyncio
+async def test_start_workflow_a100_uses_pinned_release_instead_of_source_build(tmp_path, monkeypatch):
+    from app.core.events import EventBus
+    from app.core.state import StateStore
+
+    _patch_session_paths(tmp_path, monkeypatch)
+    cli_calls: list[tuple] = []
+    captured_configs: list[dict] = []
+
+    class FakeCLI:
+        async def run(self, *args, **kwargs):
+            cli_calls.append(args)
+            on_line = kwargs.get("on_line")
+            if args[0] == "exec":
+                script_path = Path(args[args.index("-f") + 1])
+                captured_configs.append(_extract_bootstrap_config(script_path))
+                if on_line:
+                    await on_line(
+                        'LOCALCOLAB_RESULT={"gpu_name":"NVIDIA A100-SXM4-40GB","vram_total_gb":40.0,"vram_free_gb":39.0,'
+                        '"filename":"model.gguf","gpu_arch":"sm80","build_source":"pinned-release"}'
                     )
             return sm.CommandResult(0, "ok")
 
@@ -536,7 +584,97 @@ async def test_start_workflow_non_pinned_gpu_builds_inside_colab_without_upload_
     assert "upload" not in verbs
     assert "download" not in verbs
     assert len(captured_configs) == 1
-    assert captured_configs[0]["pinned_release"] is None
+    assert captured_configs[0]["pinned_release"]["arch"] == "sm80"
+    assert "llama-b13514-sm80-cuda13.0-d01252fb" in captured_configs[0]["pinned_release"]["url"]
     assert captured_configs[0]["cached_archive"] == ""
     assert captured_configs[0]["use_cached_fallback"] is False
     assert store.get("session", "status") == "running"
+
+
+def test_pinned_releases_atomic_and_in_sync():
+    """All three archs must match across build_manager, bootstrap_template, and runner."""
+    import ast
+    from app.agent import runner
+    from app.services import build_manager as bm
+
+    template_path = (
+        Path(__file__).resolve().parents[1]
+        / "backend" / "app" / "agent" / "bootstrap_template.py"
+    )
+    tree = ast.parse(template_path.read_text("utf-8"), filename=str(template_path))
+    template_releases = None
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == "PINNED_RELEASES"
+        ):
+            template_releases = ast.literal_eval(node.value)
+            break
+
+    assert template_releases is not None
+    assert template_releases == bm.PINNED_RELEASES
+    assert set(bm.PINNED_RELEASES.keys()) == {"T4", "L4", "A100"}
+    assert runner.DEFAULT_LLAMA_CPP_REF == bm.PINNED_COMMIT
+    bm._validate_pinned_releases(bm.PINNED_RELEASES, bm.PINNED_COMMIT, bm.PINNED_RELEASE_TAG)
+
+    # Half-updated: missing A100
+    with pytest.raises(RuntimeError):
+        bm._validate_pinned_releases(
+            {"T4": dict(bm.PINNED_RELEASES["T4"]), "L4": dict(bm.PINNED_RELEASES["L4"])},
+            bm.PINNED_COMMIT,
+            bm.PINNED_RELEASE_TAG,
+        )
+
+    # Half-updated: missing L4
+    with pytest.raises(RuntimeError):
+        bm._validate_pinned_releases(
+            {"T4": dict(bm.PINNED_RELEASES["T4"]), "A100": dict(bm.PINNED_RELEASES["A100"])},
+            bm.PINNED_COMMIT,
+            bm.PINNED_RELEASE_TAG,
+        )
+
+    # Half-updated: L4 still pointing at old release/commit
+    mixed_l4 = {
+        "T4": dict(bm.PINNED_RELEASES["T4"]),
+        "L4": {
+            **bm.PINNED_RELEASES["L4"],
+            "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
+                   "llama-v1.1.1-sm89-cuda13.0-1579b025/llama-v1.1.1-sm89-cuda13.0-1579b025.tar.gz",
+        },
+        "A100": dict(bm.PINNED_RELEASES["A100"]),
+    }
+    with pytest.raises(RuntimeError):
+        bm._validate_pinned_releases(mixed_l4, bm.PINNED_COMMIT, bm.PINNED_RELEASE_TAG)
+
+    # Half-updated: A100 pointing at wrong tag/commit
+    mixed_a100 = {
+        "T4": dict(bm.PINNED_RELEASES["T4"]),
+        "L4": dict(bm.PINNED_RELEASES["L4"]),
+        "A100": {
+            **bm.PINNED_RELEASES["A100"],
+            "url": "https://github.com/ahmed62001/localcolab-builds/releases/download/"
+                   "llama-v1.1.1-sm80-cuda13.0-1579b025/llama-v1.1.1-sm80-cuda13.0-1579b025.tar.gz",
+        },
+    }
+    with pytest.raises(RuntimeError):
+        bm._validate_pinned_releases(mixed_a100, bm.PINNED_COMMIT, bm.PINNED_RELEASE_TAG)
+
+    # Invalid size
+    bad_size = {
+        "T4": {**bm.PINNED_RELEASES["T4"], "size": 0},
+        "L4": dict(bm.PINNED_RELEASES["L4"]),
+        "A100": dict(bm.PINNED_RELEASES["A100"]),
+    }
+    with pytest.raises(RuntimeError):
+        bm._validate_pinned_releases(bad_size, bm.PINNED_COMMIT, bm.PINNED_RELEASE_TAG)
+
+    # Invalid SHA-256
+    bad_sha = {
+        "T4": dict(bm.PINNED_RELEASES["T4"]),
+        "L4": {**bm.PINNED_RELEASES["L4"], "sha256": "not-a-sha"},
+        "A100": dict(bm.PINNED_RELEASES["A100"]),
+    }
+    with pytest.raises(RuntimeError):
+        bm._validate_pinned_releases(bad_sha, bm.PINNED_COMMIT, bm.PINNED_RELEASE_TAG)

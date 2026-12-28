@@ -17,6 +17,7 @@ _REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"AIza[0-9A-Za-z_-]{16,}"), "[REDACTED_KEY]"),
     (re.compile(r"hf_[A-Za-z0-9]{10,}"), "[REDACTED_TOKEN]"),
     (re.compile(r"lc-[A-Za-z0-9_-]{16,}"), "[REDACTED_KEY]"),
+    (re.compile(r"(?i)data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+"), "[REDACTED_IMAGE_DATA]"),
 )
 
 

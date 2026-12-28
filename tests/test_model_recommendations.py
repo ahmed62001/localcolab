@@ -104,18 +104,28 @@ def test_fit_math_matches_bootstrap_template_dynamic_sizing():
     assert is_hybrid is True
     assert fit_t4["kv_bytes_per_token"] == round(kv_bpt, 1)
 
-    budget_gb = 15.0 - (qwen35_9b["size_bytes"] / (1024 ** 3)) - ns["COMPUTE_BUFFER_GB"] - ns["SAFETY_MARGIN_GB"]
+    mmproj_gb = (qwen35_9b.get("mmproj_size_bytes") or 0) / (1024 ** 3)
+    budget_gb = 15.0 - (qwen35_9b["size_bytes"] / (1024 ** 3)) - mmproj_gb - ns["COMPUTE_BUFFER_GB"] - ns["SAFETY_MARGIN_GB"]
     expected_ctx = ns["round_down_context"](int((budget_gb * (1024 ** 3)) // kv_bpt), native_context=qwen35_9b["native_context"])
     expected_par = ns["select_auto_parallel"](expected_ctx)
+    assert fit_t4["vram_headroom_gb"] == round(budget_gb, 2)
+    assert fit_t4["mmproj_gb"] == round(mmproj_gb, 2)
     assert fit_t4["expected_context"] == expected_ctx
     assert fit_t4["expected_parallel"] == expected_par
 
 
-def test_auto_uses_t4_baseline_unless_l4_allocated():
+def test_auto_uses_t4_baseline_unless_higher_tier_allocated():
     auto_idle = get_recommendations_for_tier("AUTO")
     assert auto_idle["effective_tier"] == "T4"
     auto_l4 = get_recommendations_for_tier("AUTO", allocated_gpu="L4")
     assert auto_l4["effective_tier"] == "L4"
+    auto_a100 = get_recommendations_for_tier("AUTO", allocated_gpu="A100")
+    assert auto_a100["effective_tier"] == "A100"
+    assert auto_a100["vram_gb"] == 40.0
+    a100_explicit = get_recommendations_for_tier("A100")
+    assert a100_explicit["effective_tier"] == "A100"
+    assert a100_explicit["vram_gb"] == 40.0
+    assert all(item["fits_a100"] is True for item in a100_explicit["items"])
 
 
 def test_recommendations_endpoint(tmp_path):
@@ -135,6 +145,11 @@ def test_recommendations_endpoint(tmp_path):
     r_l4 = client.get("/api/recommendations?gpu=L4")
     assert r_l4.status_code == 200
     assert r_l4.json()["effective_tier"] == "L4"
+
+    r_a100 = client.get("/api/recommendations?gpu=A100")
+    assert r_a100.status_code == 200
+    assert r_a100.json()["effective_tier"] == "A100"
+    assert r_a100.json()["vram_gb"] == 40.0
 
     # Active L4 session overrides AUTO selection
     app.state.store.replace_session({"status": "running", "gpu": "L4"})
@@ -178,3 +193,30 @@ def test_extended_catalog_has_verified_metadata_and_oversized_entries():
         assert item["size_gb"] > 0
         assert "fits_gpu" in item
         assert "fits_t4" in item and "fits_l4" in item
+
+
+def test_recommendations_expose_verified_mmproj_metadata_strictly():
+    t4 = get_recommendations_for_tier("T4")
+    by_repo = {item["repo_id"]: item for item in t4["catalog"]}
+
+    expected_vision = {
+        "unsloth/Qwen3.5-9B-GGUF": ("mmproj-F16.gguf", 918166080),
+        "unsloth/gemma-3-4b-it-GGUF": ("mmproj-BF16.gguf", 851251328),
+        "unsloth/Qwen3.5-27B-GGUF": ("mmproj-F16.gguf", 927607040),
+    }
+    vision_repos = {repo for repo, item in by_repo.items() if item["vision"] is True}
+    assert vision_repos == set(expected_vision.keys())
+
+    for repo_id, (mmproj_name, mmproj_size) in expected_vision.items():
+        item = by_repo[repo_id]
+        assert item["vision"] is True
+        assert item["mmproj_filename"] == mmproj_name
+        assert item["mmproj_size_bytes"] == mmproj_size
+        assert item["mmproj"] == {"filename": mmproj_name, "size_bytes": mmproj_size}
+
+    for repo_id, item in by_repo.items():
+        if repo_id not in expected_vision:
+            assert item["vision"] is False
+            assert item["mmproj_filename"] is None
+            assert item["mmproj_size_bytes"] is None
+            assert item["mmproj"] is None

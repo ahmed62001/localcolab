@@ -39,7 +39,7 @@ The user then opens `http://127.0.0.1:8765` in the browser and gets a complete U
   - The `llama.cpp` build cache.
   - Colab CLI authentication data, so login survives container restarts, with restrictive file permissions.
 - A healthcheck, `restart: unless-stopped`, and the process running as a non-root user inside the container.
-- Environment variables documented in `.env.example` with no real secrets. The local API key is generated automatically on first run and stored in the data volume, never baked into the image.
+- Environment variables documented in `localcolab.env.template` with no real secrets. The local API key is generated automatically on first run and stored in the data volume, never baked into the image.
 
 ### 3.2 Backend
 

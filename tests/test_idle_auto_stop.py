@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -39,9 +40,38 @@ class _IdleCLI:
         return CommandResult(0, 'LOCALCOLAB_STATUS={"gpu_name":"Tesla T4","vram_total_gb":15.0,"vram_free_gb":10.0,"server_ready":true}')
 
 
-def test_default_idle_auto_stop_off_warns_only(tmp_path):
+def test_default_idle_auto_stop_on_at_30_minutes(tmp_path):
     async def run():
         store = StateStore(tmp_path / "state.json")
+        assert store.get("settings", "idle_auto_stop_enabled") is True
+        assert store.get("settings", "idle_auto_stop_minutes") == 30
+
+        now = datetime(2026, 12, 22, 12, 0, 0, tzinfo=timezone.utc)
+        store.replace_session({
+            "status": "running",
+            "session_name": "localcolab-default-auto",
+            "last_activity": (now - timedelta(minutes=29)).isoformat(),
+        })
+        cli = _IdleCLI()
+        tunnel = _LiveTunnel()
+        events = EventBus()
+        mgr = SessionManager(cli, object(), tunnel, store, events)
+
+        # Past the countdown threshold -> starts countdown with visible deadline
+        _, did_stop = await mgr._evaluate_idle_state(None, now=now)
+        assert did_stop is False
+        assert store.get("session", "idle_auto_stop_deadline") is not None
+        assert store.get("session", "idle_auto_stop_countdown_seconds") > 0
+        assert any(e.get("type") == "idle_auto_stop" and e.get("status") == "countdown" for e in events.history)
+
+    asyncio.run(run())
+
+
+def test_explicit_idle_auto_stop_off_preserved_and_warns_only(tmp_path):
+    async def run():
+        state_file = tmp_path / "state.json"
+        state_file.write_text(json.dumps({"settings": {"idle_auto_stop_enabled": False}}), encoding="utf-8")
+        store = StateStore(state_file)
         assert store.get("settings", "idle_auto_stop_enabled") is False
         assert store.get("settings", "idle_auto_stop_minutes") == 30
 
@@ -66,6 +96,25 @@ def test_default_idle_auto_stop_off_warns_only(tmp_path):
         assert any(e.get("type") == "idle_warning" for e in events.history)
 
     asyncio.run(run())
+
+
+def test_explicit_idle_auto_stop_duration_preserved_with_default_enabled(tmp_path):
+    for explicit_minutes in (15, 60):
+        state_file = tmp_path / f"state-{explicit_minutes}.json"
+        state_file.write_text(json.dumps({"settings": {"idle_auto_stop_minutes": explicit_minutes}}), encoding="utf-8")
+        store = StateStore(state_file)
+        assert store.get("settings", "idle_auto_stop_enabled") is True
+        assert store.get("settings", "idle_auto_stop_minutes") == explicit_minutes
+
+    # Explicit False + explicit duration both preserved
+    state_both = tmp_path / "state-both.json"
+    state_both.write_text(
+        json.dumps({"settings": {"idle_auto_stop_enabled": False, "idle_auto_stop_minutes": 15}}),
+        encoding="utf-8",
+    )
+    store_both = StateStore(state_both)
+    assert store_both.get("settings", "idle_auto_stop_enabled") is False
+    assert store_both.get("settings", "idle_auto_stop_minutes") == 15
 
 
 def test_settings_api_validates_idle_auto_stop_and_clears_countdown_on_disable(tmp_path):

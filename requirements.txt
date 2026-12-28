@@ -1,5 +1,6 @@
 fastapi==0.115.0
 uvicorn[standard]==0.30.0
 httpx==0.27.0
+# Supported range: >=0.8.0,<1.0.0 (1.0.0 introduces breaking public-api auth)
 google-colab-cli==0.8.1
 keyring==25.7.0

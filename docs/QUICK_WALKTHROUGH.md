@@ -3,7 +3,9 @@
 ## 1. Start the app
 
 ```bash
-cp .env.example .env
+git clone https://github.com/ahmed62001/localcolab.git
+cd localcolab
+cp localcolab.env.template .env
 docker compose up --build
 ```
 

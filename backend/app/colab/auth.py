@@ -6,8 +6,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.colab.cli import ColabCLI
+from app.colab.cli import CLIVersionError, ColabCLI, SUPPORTED_CLI_RANGE
 from app.colab.keyring_backend import PersistentFileKeyring, TokenStorageError, check_token_storage_writable
+from app.colab.public_api import inspect_colaboratory_scope
 from app.core.events import EventBus
 from app.core.security import redact, validate_google_auth_url
 from app.core.state import StateStore
@@ -28,17 +29,49 @@ class AuthManager:
         self.auth_url: str | None = None
         self.awaiting_code = False
 
+    def _cli_version_status(self, *, refresh: bool = False) -> dict[str, Any]:
+        fn = getattr(self.cli, "version_status", None)
+        if not callable(fn):
+            return {
+                "installed_version": None,
+                "supported_range": SUPPORTED_CLI_RANGE,
+                "supported": True,
+                "is_v1_or_newer": False,
+                "migration_required": False,
+                "migration_enabled": False,
+                "error": None,
+                "migration_steps": [],
+            }
+        allow_v1 = bool(self.store.get("settings", "cli_v1_migration_enabled", default=False))
+        return fn(allow_v1_migration=allow_v1, refresh=refresh)
+
     async def status(self) -> dict[str, Any]:
         auth = self.store.get("auth", default={})
         writable, storage_error = check_token_storage_writable()
+        ver = self._cli_version_status()
+        v1_reauth_required = bool(ver["is_v1_or_newer"] and auth.get("cli_auth_major") != 1)
+        authenticated = False if v1_reauth_required else bool(auth.get("authenticated"))
+        status_label = auth.get("status", "signed_out")
+        if ver["is_v1_or_newer"] and v1_reauth_required and status_label == "authenticated":
+            status_label = "migration_required"
         return {
-            "authenticated": bool(auth.get("authenticated")),
-            "status": auth.get("status", "signed_out"),
+            "authenticated": authenticated,
+            "status": status_label,
             "auth_url": self.auth_url,
             "awaiting_code": self.awaiting_code,
             "storage_writable": writable,
             "storage_error": storage_error,
             "error": auth.get("error"),
+            "cli_version": ver["installed_version"],
+            "cli_supported_range": ver["supported_range"],
+            "cli_supported": ver["supported"],
+            "cli_v1_detected": ver["is_v1_or_newer"],
+            "cli_v1_migration_enabled": ver["migration_enabled"],
+            "cli_v1_migration_required": ver["migration_required"],
+            "cli_v1_reauth_required": v1_reauth_required,
+            "cli_version_error": ver["error"],
+            "cli_migration_steps": ver["migration_steps"],
+            "has_colaboratory_scope": inspect_colaboratory_scope(),
         }
 
     async def start(self) -> dict[str, Any]:
@@ -52,6 +85,21 @@ class AuthManager:
                 return await self.status()
             if not self.cli.available():
                 raise RuntimeError("Google Colab CLI is not installed in this container.")
+            ensure_fn = getattr(self.cli, "ensure_supported_version", None)
+            if callable(ensure_fn):
+                allow_v1 = bool(self.store.get("settings", "cli_v1_migration_enabled", default=False))
+                try:
+                    ver = ensure_fn(allow_v1_migration=allow_v1)
+                except CLIVersionError as exc:
+                    msg = str(exc)
+                    await self.events.publish({"type": "auth", "status": "error", "error": msg, "message": msg})
+                    raise
+                if ver.get("is_v1_or_newer"):
+                    raise RuntimeError(
+                        "google-colab-cli 1.0.0+ requires running 'colab init-gcp-project' (GCP quota project) "
+                        "and 'colab auth' directly in your terminal. LocalColab never runs auth/init commands "
+                        "silently or captures codes/tokens. After completing them, confirm 1.0.0 setup in Settings → Account."
+                    )
             self.auth_url = None
             self.awaiting_code = False
             self.store.update("auth", {"authenticated": False, "status": "authenticating", "error": None})
@@ -107,7 +155,7 @@ class AuthManager:
                     await self.events.publish({"type": "log", "level": "info", "message": text})
             code = await proc.wait()
             if code == 0:
-                self.store.update("auth", {"authenticated": True, "status": "authenticated", "error": None})
+                self.store.update("auth", {"authenticated": True, "status": "authenticated", "cli_auth_major": 0, "error": None})
                 await self.events.publish({"type": "auth", "status": "authenticated",
                                            "message": "Google Colab CLI authentication completed."})
             else:
@@ -185,6 +233,56 @@ class AuthManager:
             self.awaiting_code = False
         await self.events.publish({"type": "auth", "status": "signed_out" if not was_authenticated else "authenticated", "message": "Sign-in cancelled."})
 
+    async def set_v1_migration(self, *, enabled: bool, confirm_authenticated: bool = False) -> dict[str, Any]:
+        async with self._lock:
+            ver = self._cli_version_status(refresh=True)
+            if enabled:
+                if not ver["is_v1_or_newer"]:
+                    raise RuntimeError(
+                        f"google-colab-cli 1.0.0+ is not detected (installed: {ver['installed_version'] or 'unknown'}). "
+                        f"Keep using the supported {SUPPORTED_CLI_RANGE} flow."
+                    )
+                self.store.update("settings", {"cli_v1_migration_enabled": True})
+                if confirm_authenticated:
+                    self.store.update("auth", {
+                        "authenticated": True,
+                        "status": "authenticated",
+                        "cli_auth_major": 1,
+                        "error": None,
+                    })
+                    await self.events.publish({
+                        "type": "auth",
+                        "status": "authenticated",
+                        "message": "google-colab-cli 1.0.0 migration mode confirmed after manual 'colab init-gcp-project' and 'colab auth' setup.",
+                    })
+                else:
+                    if self.store.get("auth", "cli_auth_major") != 1:
+                        self.store.update("auth", {
+                            "authenticated": False,
+                            "status": "migration_required",
+                            "error": None,
+                        })
+                    await self.events.publish({
+                        "type": "log",
+                        "level": "info",
+                        "message": "Enabled google-colab-cli 1.0.0 migration mode. Run 'colab init-gcp-project' and 'colab auth' in your terminal, then confirm.",
+                    })
+            else:
+                self.store.update("settings", {"cli_v1_migration_enabled": False})
+                if self.store.get("auth", "cli_auth_major") == 1:
+                    self.store.update("auth", {
+                        "authenticated": False,
+                        "status": "signed_out",
+                        "cli_auth_major": None,
+                        "error": None,
+                    })
+                await self.events.publish({
+                    "type": "auth",
+                    "status": "signed_out",
+                    "message": "Disabled google-colab-cli 1.0.0 migration mode.",
+                })
+            return await self.status()
+
     async def signout(self) -> None:
         async with self._lock:
             await self._stop_auth_process()
@@ -203,8 +301,16 @@ class AuthManager:
                 "authenticated": False,
                 "status": "signed_out",
                 "email": None,
+                "cli_auth_major": None,
                 "error": None,
             })
             self.auth_url = None
             self.awaiting_code = False
+            is_v1 = bool(self._cli_version_status()["is_v1_or_newer"])
         await self.events.publish({"type": "auth", "status": "signed_out", "message": "Signed out of Google Colab."})
+        if is_v1:
+            await self.events.publish({
+                "type": "log",
+                "level": "info",
+                "message": "Under google-colab-cli 1.0.0+, run 'colab logout', 'colab init-gcp-project' (if changing GCP project), and 'colab auth' in your terminal when switching accounts.",
+            })

@@ -78,6 +78,11 @@ def test_stage2_model_and_all_models_views_in_chromium():
                     "repo_id": repo_id,
                     "files": [{"filename": fname, "size_bytes": fsize}],
                     "recommended": {"filename": fname, "q4_k_m_found": True, "quant": "Q4_K_M"},
+                    "vision": bool(match and match.get("vision")),
+                    "mmproj": match.get("mmproj") if match else None,
+                    "mmproj_filename": match.get("mmproj_filename") if match else None,
+                    "mmproj_size_bytes": match.get("mmproj_size_bytes") if match else None,
+                    "mmproj_files": [match["mmproj"]] if (match and match.get("mmproj")) else [],
                 }).encode("utf-8"), "application/json"
             elif path == "/api/notifications":
                 body, ctype = b'{"items":[],"unread_count":0}', "application/json"
@@ -271,7 +276,7 @@ def test_stage2_model_and_all_models_views_in_chromium():
             assert "Chat" in cat_res["chipLabels"][3]
             assert "Vision" in cat_res["chipLabels"][4]
             assert "Small" in cat_res["chipLabels"][5]
-            assert cat_res["visionCount"] == 1
+            assert cat_res["visionCount"] == 3
             assert cat_res["smallCount"] == 2
             assert cat_res["fitsFilterCount"] == 10
             assert cat_res["firstSortedName"] == "Qwen2.5 3B Instruct"

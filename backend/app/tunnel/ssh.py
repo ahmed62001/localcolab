@@ -5,7 +5,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from app.colab.cli import ColabCLI
+from app.colab.cli import CLIVersionError, ColabCLI
 from app.config import settings
 from app.core.events import EventBus
 from app.core.security import redact
@@ -38,6 +38,11 @@ _STDERR_ERROR_KEYWORDS = (
     "403",
     "502",
     "killed",
+    "quota",
+    "init-gcp-project",
+    "colab auth",
+    "public-api",
+    "public api",
 )
 
 
@@ -99,11 +104,17 @@ class SSHTunnel:
     def is_running(self) -> bool:
         return bool(self.process and self.process.returncode is None)
 
-    async def start(self, session_name: str, *, force: bool = False) -> None:
+    async def start(self, session_name: str, *, force: bool = False, allow_v1_migration: bool = False) -> None:
         await self.stop()
         self.last_error = None
         if not shutil.which("ssh"):
             raise TunnelError("OpenSSH client is not installed.")
+        ensure_fn = getattr(self.cli, "ensure_supported_version", None)
+        if callable(ensure_fn):
+            try:
+                ensure_fn(allow_v1_migration=allow_v1_migration)
+            except CLIVersionError as exc:
+                raise TunnelError(str(exc)) from None
         key = await self._ensure_key()
         known_hosts = settings.ssh_dir / f"known_hosts_{session_name}"
         try:

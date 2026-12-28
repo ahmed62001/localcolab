@@ -1,3 +1,6 @@
+# Requires Python >=3.12 (matches Docker runtime python:3.12-slim-bookworm;
+# google-colab-cli==0.8.1 fails to install on Python 3.10/3.11).
 -r requirements.txt
 pytest>=8.2,<9.0
 pytest-asyncio>=0.24,<2.0
+tqdm>=4.66,<5.0

@@ -399,7 +399,7 @@ def test_stage5_history_settings_and_final_gate_in_chromium():
                 return {
                     authTitle, authSub, cacheSize, buildPills, ghLink,
                     themeAfter, modelGpuSynced, idleOverlap,
-                    hasVersion: text.includes('LocalColab v2.2.0'),
+                    hasVersion: text.includes('LocalColab v2.3.0'),
                     hasSecurity: text.toLowerCase().includes('security:'),
                     hasClearCache: text.includes('Clear cache'),
                 };
